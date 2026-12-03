@@ -144,9 +144,6 @@
 - [ ] Give `templates/topic-intake.md` a home for a recorded supervision consequence.
    - A decision that deliberately moves an obligation out of the assignment fits none of the existing sections: `Rationale Only` is why the topic is worth doing, `Interpretation For The Student` goes to the brief, `Open Questions` is for unresolved items. Filed under `### Assessable As An Assignment Point` it is owed a point it must never receive, and a future re-render could pull the obligation back in.
    - Two reviews of the first real topic asked for this independently.
-- [ ] Settle whether `profiles/local/default.md` applies automatically or only when `case.md` names it.
-   - `profiles/README.md` says local/default "refines the generic default profile for your local machine", which reads as an automatic overlay; `.agents/skills/thesis-assignment-review/SKILL.md` says layer 3 applies "when case.md selects one". A case saying `Reviewer profile: default` therefore has two readings, and a reviewer that picks the second reviews against layer 2 alone.
-   - Pick one and make both documents say it.
 - [ ] Re-derive the worked example in `docs/assignment-authoring.md` `## Where A Success Criterion Lands`.
    - It uses the out-of-seam enumeration criterion as its example of one that "fit no assignment point's style at all". The first real run split that criterion cleanly: the obligation half became an assignment point and the "zero is not required" half stayed in the brief. The example is now weaker than the case it was drawn from.
 

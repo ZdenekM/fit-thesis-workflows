@@ -77,6 +77,12 @@ Pokud chcete, můžete doplnit i jazyk feedbacku, nestandardní deadline nebo
 reviewer profile. Když je nedoplníte, agent je má zkusit zjistit z case a
 podkladů; pokud to nejde, řekne, co je skutečný blocker.
 
+Bez vlastního profilu pracuje agent podle obecného výchozího profilu. Jednou vám
+nabídne založit si soukromý `profiles/local/default.md` (jak a jak často
+konzultujete, co chcete od studentů během roku vidět, váš styl). Vaše další
+korekce pak zapisuje buď tam, nebo, pokud jde o obecné pravidlo dobrého výstupu,
+přímo do workflow, a pokaždé řekne kam.
+
 ### Navazující revize
 
 ```text

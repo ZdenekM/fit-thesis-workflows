@@ -72,7 +72,8 @@ profiles/local/<profile-id>.md
 ```
 
 `profiles/local/default.md` refines the generic default profile for your local
-machine. Use `Reviewer profile: local/<profile-id>` in an ignored case
+machine: a case whose `Reviewer profile` is `default` or absent gets it automatically
+whenever the file exists (`scripts/check-reviewer-profile` lists the effective files). Use `Reviewer profile: local/<profile-id>` in an ignored case
 `case.md` to select a specific private profile.
 
 Do not force-add `profiles/local/*` or other personal profile files. Other

@@ -41,7 +41,7 @@ Tracked, repository-relative:
 
 ```text
 profiles/default.md                    ## Assignment Authoring Style, layer 2
-profiles/local/<profile-id>.md         when case.md selects one, layer 3
+profiles/local/<profile-id>.md         layer 3: the one case.md selects, else local/default.md when present
 docs/assignment-authoring.md
 templates/assignment-formal.md
 ```

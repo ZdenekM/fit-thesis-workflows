@@ -24,6 +24,16 @@ Avoid:
 
 -
 
+## Supervision Conventions
+
+Optional, supervisor profiles. What the workflow cannot know about how you supervise;
+briefs and feedback use it instead of asking every time.
+
+Consultations (how students book them, how often, where progress is logged):
+Milestones you expect during the year (for example by the semestral defence):
+Artifacts you want to see besides the text (working document, code, designs):
+Anything students should never be asked for:
+
 ## Supervisor Priorities
 
 -
