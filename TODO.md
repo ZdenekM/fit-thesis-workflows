@@ -75,7 +75,7 @@
    - Surface oversized, truncated, or hidden submitted-material inventories early enough that packet preparation and closeout do not discover them only through downstream stale-state failures.
    - Store any detailed inventory evidence under the ignored round workspace and expose only bounded manifest refs in tracked docs/tests.
 - [ ] Require a fresh role review when a working-document revision changes only its comments.
-   - `import-working-doc` hands the extract and change report to the reviewers, and round-level input hashes notice a new `.docx`, but no role is forced fresh when only comments changed (deferred in `plans/working_document_and_delivery_plan.md`).
+   - `import-working-doc` hands the extract and change report to the reviewers, and round-level input hashes notice a new `.docx`, but no role is forced fresh when only comments changed (deferred in `plans/archive/working_document_and_delivery_plan.md`).
 - [ ] Add late materiality refresh for newly discovered media, demo, quantitative, or evaluation evidence.
    - When parent-side preparation or inventory reveals new evidence classes after the first materiality pass, provide an explicit refresh path rather than silently relying on stale role-plan state.
    - Keep the refresh semantic: deterministic helpers may report new evidence classes and stale materiality support state, but must not infer thesis quality from raw free text or filenames.

@@ -1,18 +1,11 @@
 # Working Document And Delivery Plan
-Status: in_progress
+Status: done
 Created: 2026-12-03
 
 ## Start Here
 
-State: Slice 1 landed (37dd9c5) and its internal review findings are fixed; Slice 2 is implemented.
-Both are committed together and under a second internal round (recheck of the Slice 1 fixes, full
-review of Slice 2).
-
-Next action: a narrow recheck of the Codex-round fixes, then the Final Audit and archiving this
-plan.
-
-Do not read: the operator transcripts this plan was derived from; the Audit Base carries what
-matters from them.
+State: done; all three slices landed (37dd9c5, a97792e, 0a72b6a, 615ef11 and the closing commit)
+and the plan is archived. Open follow-ups live in `TODO.md`.
 
 ## Goal
 
@@ -61,7 +54,7 @@ backfilling past rounds; forcing a fresh role review on a comment-only revision 
 
 ### Slice 1 - Import the working document as round material
 
-Status: in_progress
+Status: done
 Proposed commit message: Import a student's working-document docx with comments and changes
 Why: the working document is the main per-round input and has no command; its comments were most
 often never read.
@@ -93,7 +86,7 @@ Verification:
 
 ### Slice 2 - Record what reached the student
 
-Status: in_progress
+Status: done
 Proposed commit message: Record feedback delivery and show it in case-doctor and the feedback index
 Why: whether a rendered artifact reached the student lives only in the operator's memory, and a
 later round may hold the student to feedback they never received.
@@ -120,7 +113,7 @@ Verification:
 
 ### Slice 3 - Optional connectors
 
-Status: in_progress
+Status: done
 Proposed commit message: Document optional Google Workspace connectors as a source for the loop
 Why: with Drive and Calendar connectors the agent can fetch the working document and the next
 consultation date itself; operators without them must not notice any difference.
@@ -195,4 +188,24 @@ Verification:
 
 ## Final Audit
 
-Pending.
+- Review: intent round (Codex adversarial), two internal rounds (four Opus subagents) with a
+  recheck, one Codex diff round on 0a72b6a (21 findings), and a recheck of its fixes (Sonnet
+  subagent: 15 fixed, 6 partly); all recorded with `review-ledger`.
+- Checks run on the final tree: `pants test` on `tests/test_working_doc.py`, `tests/test_delivery.py`,
+  `tests/test_supervisor_packets.py`, `tests/test_review_pipeline_orchestration.py`,
+  `tests/test_input_provenance.py`, `tests/test_workflow_python_contracts.py`,
+  `tests/test_case_doctor_summary.py`, `tests/test_operation_log.py`, `tests/test_plan_contract.py`,
+  `tests/test_rag_case_mirror.py`, `tests/test_check_private.py`; smokes `review-round-start`,
+  `supervisor-packets`, `case-doctor`, `prepare-review-round`, `bootstrap-case`, `render-feedback`,
+  `private`; `pants lint` on the touched modules; `scripts/check-scripts`, `scripts/check-private`,
+  `git diff --check`; scoped Omen complexity on the new modules.
+- Not run: native Windows execution of the new launchers (covered by the existing `TODO.md` P0
+  item); no real round has used the commands yet.
+- Residual risks: equations are compared by a structural digest, not rendered; vertically merged
+  table cells are not positioned; a send recorded only by digest names no file when no current file
+  holds those bytes; an automatic baseline is not re-checked against its recorded digest; a Windows
+  import suspended past the lock age can be overtaken; a POSIX lock whose PID was recycled needs a
+  manual delete (the message says so).
+- Deferred to `TODO.md`: closed-round manifests going stale after later operator actions;
+  a fresh role review for comment-only revisions.
+- Archived: yes.

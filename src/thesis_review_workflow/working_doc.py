@@ -701,7 +701,9 @@ def sections(doc: WorkingDoc) -> dict[str, list[str]]:
     if not result["(before the first heading)"]:
         del result["(before the first heading)"]
     if doc.footnotes:
-        result["(footnotes)"] = [f"[^{note_id}]: {text}" for note_id, text in doc.footnotes]
+        # By text, not by id: an export renumbers footnotes, so one inserted note would otherwise
+        # make every later one look changed.
+        result["(footnotes)"] = [text for _note_id, text in doc.footnotes]
     return result
 
 

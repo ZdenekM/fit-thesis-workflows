@@ -655,3 +655,17 @@ def test_codex_round_parser_cases(tmp_path: Path) -> None:
             archive.writestr("word/footnotes.xml", note)
         docs.append(read_working_doc(path))
     assert "(footnotes)" in compare_markdown(docs[0], docs[1], previous_ref="e", current_ref="f")
+
+
+def test_renumbered_footnotes_with_the_same_text_are_not_a_change(tmp_path: Path) -> None:
+    docs = []
+    for name, note_id in (("g.docx", "2"), ("h.docx", "7")):
+        path = build_docx(tmp_path / name, p("Tvrzení"))
+        with zipfile.ZipFile(path, "a") as archive:
+            archive.writestr(
+                "word/footnotes.xml",
+                f'<?xml version="1.0" encoding="UTF-8"?><w:footnotes {NS}>'
+                f'<w:footnote w:id="{note_id}"><w:p><w:r><w:t>Zdroj A</w:t></w:r></w:p></w:footnote></w:footnotes>',
+            )
+        docs.append(read_working_doc(path))
+    assert "0 changed" in compare_markdown(docs[0], docs[1], previous_ref="g", current_ref="h")

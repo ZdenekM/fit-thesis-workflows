@@ -383,7 +383,12 @@ def run_import(
         elif media_dir.is_dir():
             os.replace(media_dir, retired)  # one rename out, one rename in: no window without images
         if staged_media.is_dir():
-            os.replace(staged_media, media_dir)
+            try:
+                os.replace(staged_media, media_dir)
+            except OSError:
+                if retired.is_dir() and not media_dir.exists():
+                    os.replace(retired, media_dir)  # keep the published images rather than none
+                raise
         os.replace(staging / "extract.md", extract_path)
         os.replace(staging / "changes.md", changes_path)
         if stored_ref not in recorded:
