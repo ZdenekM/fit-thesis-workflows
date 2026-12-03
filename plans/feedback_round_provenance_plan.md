@@ -12,13 +12,8 @@ Next action: write the full charter for Slice 4 (the smoke's remaining assertion
 or Slice 2, review it once, then implement; the operator chooses the order.
 
 Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the archived
-charters in `plans/archive/feedback_round_provenance_plan/`.
-
-## Goal`, or the
-superseded Slice 2 charter in `plans/archive/feedback_round_provenance_plan/`.
-
-## Goal`; its overlap is
-settled in `## Decision Log`.
+charters in `plans/archive/feedback_round_provenance_plan/`; the overlap with the older plan is
+settled in the Decision Log.
 
 ## Goal
 
