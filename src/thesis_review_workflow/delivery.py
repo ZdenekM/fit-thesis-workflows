@@ -108,11 +108,15 @@ def current_feedback_decided(round_dir: Path) -> bool:
     feedback = round_dir / FEEDBACK_REL
     if not feedback.is_file():
         return False
+    parents = round_dir.resolve().parents
+    if len(parents) < 2:
+        return False
+    case_id = parents[1].name
     current = sha256_file(feedback)
     covered = {current} | {render.pdf_sha256 for render in final_renders(round_dir) if render.source_sha256 == current}
     records, _ = load_operation_log(round_dir)
     for record in records:
-        if record.get("case_id") != round_dir.parents[1].name or record.get("round_id") != round_dir.name:
+        if record.get("case_id") != case_id or record.get("round_id") != round_dir.name:
             continue
         found = _delivery_record(record)
         if found is None:
