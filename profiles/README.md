@@ -72,8 +72,15 @@ profiles/local/<profile-id>.md
 ```
 
 `profiles/local/default.md` refines the generic default profile for your local
-machine: a case whose `Reviewer profile` is `default` or absent gets it automatically
-whenever the file exists (`scripts/check-reviewer-profile` lists the effective files). Use `Reviewer profile: local/<profile-id>` in an ignored case
+machine: a case whose `Reviewer profile` is `default`, empty, or absent gets it
+automatically whenever the file exists. A case that selects `local/<profile-id>` gets
+that file instead of `local/default.md`, and a selected file that does not exist is an
+error. `scripts/check-reviewer-profile` lists the effective files.
+
+Where a supervisor's correction goes depends on what it describes (`AGENTS.md`): a rule
+about the artifact goes into its skill, template, or doc; the supervisor's own
+parameters go into their private profile; this default takes only what several
+supervisors or institutional rules attest. Use `Reviewer profile: local/<profile-id>` in an ignored case
 `case.md` to select a specific private profile.
 
 Do not force-add `profiles/local/*` or other personal profile files. Other

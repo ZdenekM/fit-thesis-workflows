@@ -249,10 +249,10 @@ abbreviations they did not know.
   in both briefs and let each student take what fits their angle; keep hard exclusions
   only for another topic's core, and do not ask the supervisor to arbitrate borders in
   advance.
-- **Do not explain what this student already knows.** The abbreviation rule's test cuts
-  both ways: routine terms of the student's study level (for a DP student, a pull
-  request or CI) and the tooling of a platform they have worked with need no
-  explanation. For a returning student, keep the platform introduction to the common
+- **Do not explain what this student already knows.** Routine terms of the student's
+  study level (for a DP student, a pull request or CI) and how to use a platform they
+  have worked with need no explanation; the platform's own acronym is still spelled
+  out, as the abbreviation rule says. For a returning student, keep the platform introduction to the common
   ground the brief's requirements rest on.
 - **Sources follow the short-link form of student feedback** (see
   `.agents/skills/thesis-supervisor-feedback/SKILL.md`

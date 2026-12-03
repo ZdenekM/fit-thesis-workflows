@@ -26,8 +26,8 @@ Avoid:
 
 ## Supervision Conventions
 
-Optional, supervisor profiles. What the workflow cannot know about how you supervise;
-briefs and feedback use it instead of asking every time.
+For supervisors. What the workflow cannot know about how you supervise; briefs and
+feedback use it instead of asking every time. Leave out what you do not want to set.
 
 Consultations (how students book them, how often, where progress is logged):
 Milestones you expect during the year (for example by the semestral defence):
