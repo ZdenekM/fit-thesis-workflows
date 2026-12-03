@@ -89,6 +89,19 @@ Pokud říkáte, že student něco nově doplnil nebo změnil, agent má nejdř�
 že v case opravdu existují novější odpovídající podklady. Jinak se má doptat,
 nebo jasně označit výstup jako provizorní.
 
+### Příprava na konzultaci
+
+```text
+Zítra mám konzultaci s panem Novákem, přikládám aktuální pracovní dokument.
+Připrav mi podklady na schůzku. Potom ti napíšu, co jsme probírali, a
+vygenerujeme zpětnou vazbu.
+```
+
+Agent naimportuje pracovní dokument včetně komentářů a porovná ho s minulou
+verzí, zkontroluje, co z minulé dohody student udělal, a připraví stručný
+brífink pro vás (`work/meeting_briefing.md`): shrnutí, otázky na studenta,
+návrh dohody a seznam zdrojů, které mu musíte dodat (placené články).
+
 ### Oponentské podklady
 
 ```text
@@ -212,19 +225,6 @@ cestu. Běžné výstupy jsou například:
 Odesílatelné výstupy nejsou hotové jen tím, že vznikly. Pro finální použití
 mají projít nezávislou review smyčkou; technické záznamy o review zůstávají v
 ignorovaném `work/` workspace.
-
-### Příprava na konzultaci
-
-```text
-Zítra mám konzultaci s panem Novákem, přikládám aktuální pracovní dokument.
-Připrav mi podklady na schůzku. Potom ti napíšu, co jsme probírali, a
-vygenerujeme zpětnou vazbu.
-```
-
-Agent naimportuje pracovní dokument včetně komentářů a porovná ho s minulou
-verzí, zkontroluje, co z minulé dohody student udělal, a připraví stručný
-brífink pro vás (`work/meeting_briefing.md`): shrnutí, otázky na studenta,
-návrh dohody a seznam zdrojů, které mu musíte dodat (placené články).
 
 ## Jak agent pracuje
 

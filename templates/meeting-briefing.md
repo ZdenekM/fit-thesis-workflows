@@ -17,17 +17,21 @@ any source. Delete these comments.
 Consultation: <date and time; from the booking calendar when a connector shows it, else from the operator>
 Materials read: <working-document import and what changed since the last one; repository commit; Figma or other artifacts>
 Not read: <what was unavailable and why; it limits every statement below>
+Needs from you before the meeting: <sources to fetch (title, authors, year, DOI), artifacts to share, delivery of the last feedback when it is "not recorded"; or "nothing">
 
 ## TL;DR
 
-<!-- At most about eight lines: the state of the work in one sentence, the two or three
-things to settle today, and anything urgent (schedule slip, missing artifact). -->
+<!-- A few lines (the reviewer profile may set a length): the state of the work in one
+sentence, the two or three things to settle today, and anything urgent (schedule slip,
+missing artifact). -->
 
 ## Since the Last Consultation
 
-<!-- The agreement from the last briefing's "Proposed Agreement" and the priorities of the
-last feedback, each with its status: done / partly / not yet / cannot tell. Hold the
-student only to feedback the delivery record shows as sent; for "not recorded", ask. -->
+<!-- What was agreed at the last consultation (the previous round's Operator Clarifications)
+and the priorities of the last feedback the delivery record shows as sent, each with its
+status: done / partly / not yet / cannot tell. A previous briefing's proposal counts only
+when nothing else records the agreement, marked "proposed, not confirmed". Feedback whose
+delivery is "not recorded" goes to the header's "Needs from you" line. -->
 
 | Agreed or requested | Status | Evidence |
 | --- | --- | --- |
@@ -44,10 +48,7 @@ what is still open. Comments in the working document are part of the evidence. -
 contains rests on its full text from the literature library (cases/README.md); a source
 read only through its abstract is marked so in the table and in any sentence that relies
 on it. List sources that need the operator's access (paywall, bot protection) at the top
-of this section, with title, authors, year and DOI, so the operator can supply them
-before the meeting. -->
-
-Needs from you: <full titles to fetch, or "nothing">
+of the briefing ("Needs from you"), so the operator can supply them before the meeting. -->
 
 | Source | Role for the student | Read | Next step |
 | --- | --- | --- | --- |
@@ -60,8 +61,7 @@ that are far away out. -->
 
 ## Questions for the Student
 
-<!-- By priority. Questions that let the student reach a conclusion themselves rather than
-instructions; the design decisions are the student's. -->
+<!-- By priority, in the supervision style the reviewer profile describes. -->
 
 1. <question>
 
@@ -71,8 +71,9 @@ instructions; the design decisions are the student's. -->
 
 ## Proposed Agreement Until the Next Consultation
 
-<!-- Two to four concrete, checkable steps and a suggested date for the next
-consultation. The next briefing checks them in "Since the Last Consultation". -->
+<!-- A few concrete, checkable steps and a suggested date for the next consultation. What the
+supervisor actually agrees goes to the round's Operator Clarifications after the meeting;
+the next briefing checks that. -->
 
 ## Not Today
 
