@@ -32,6 +32,36 @@ cases/<case-id>/rounds/<round-id>/
 
 If the user names a specific round, use it. Otherwise read `current-round.txt`; if it is missing, use the newest round directory.
 
+## Consultation Preparation
+
+When the operator asks to prepare for a consultation (a briefing for themselves before the
+meeting, before any feedback), write `work/meeting_briefing.md` from
+`templates/meeting-briefing.md` in the consultation round; the feedback written after the
+meeting belongs to the same round.
+
+- Start a round with `scripts/import-round --kind supervisor_feedback <case-id> <label>`
+  when the student delivered something new since the current round; otherwise reuse it.
+- Bring in what the student has: the working document through `scripts/import-working-doc`
+  (fetched through a Drive connector when one is available, after checking whether it
+  changed since the last import), a shared repository through `scripts/import-github-code`,
+  other artifacts as the operator shares them (`docs/optional-connectors.md` covers Figma and
+  the browser fallback). Read the extract's comments and the change report.
+- Check the last briefing's proposed agreement and the last feedback's priorities against
+  what the student did, and the delivery state of that feedback (step 11 below).
+- Fill the Sources table before writing about any source: full texts from the literature
+  library, abstracts marked as such, and everything the operator must fetch listed at the
+  top, so it can arrive before the meeting.
+- Keep the template's reading budget: a TL;DR that can run the meeting, the rest readable in
+  about five minutes, long analyses in separate `work/` notes.
+- The briefing is internal working material, not a sendable artifact: it needs no
+  independent review loop. Role agents are optional for research the topic needs.
+- Answer in chat with the TL;DR, the questions for the student, and what you need from the
+  operator; give the path to the full briefing.
+- After the meeting the operator dictates the outcome; continue with the Process below. Its
+  clarification gate starts from the briefing's "After the Meeting" list. When the operator
+  decides that nothing goes to the student this time, record it with
+  `scripts/mark-sent <case-id> [round-id] --withheld "<reason>"`.
+
 ## Process
 
 1. Resolve the active case and round.

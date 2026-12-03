@@ -55,6 +55,9 @@ ON_DEMAND_TEMPLATES = frozenset(
         "topic-intake.md",
         "assignment-formal.md",
         "student-brief.md",
+        # Written by the agent from the template when the operator asks to prepare a
+        # consultation, into work/ rather than notes/.
+        "meeting-briefing.md",
         # Created only when the operator actually has that input.
         "supervisor-reading-pass-intake.md",
         "opponent-report-quality-feedback-intake.md",
