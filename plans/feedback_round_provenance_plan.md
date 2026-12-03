@@ -8,8 +8,7 @@ State: Slice 1 done (golden-path smoke; approval and final-wave order in the fee
 quantitative preset registration), reviewed by an internal round, one Codex round and a narrow
 recheck. Slice 2 was re-derived to a stub after the probe passed (Decision Log).
 
-Next action: write the full charter for Slice 4 (the smoke's remaining assertion, also TODO.md P0)
-or Slice 2, review it once, then implement; the operator chooses the order.
+Next action: implement Slice 4 (charter reviewed once and re-checked, Decision Log).
 
 Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the archived
 charters in `plans/archive/feedback_round_provenance_plan/`; the overlap with the older plan is
@@ -119,14 +118,76 @@ Serves: error class 1 and Decision Log F2.
 
 ### Slice 4 - What a closed round attests
 
-Charter form: stub
-Objective: define which context (`case.md`, `current-round.txt`, profiles, operation log) and
-checker version a confirmed closeout attests, and judge a closed round against that, while the
-final feedback, draft, approval and semantic evidence are still verified against disk. Test with a
-fixture closed under the old code, then advance the round, edit a profile, change the checker, and
-edit the approved feedback; only the last may fail.
-Boundary: no relaxation for open rounds; no rewrite of existing case JSON.
-Serves: TODO.md P0 "Keep a closed supervisor round's review manifest valid", Decision Log F4.
+Status: in_progress
+Proposed commit message: Judge a closed feedback round against the context its closeout attested
+Why: after a passed `review-round-closeout` of a supervisor-feedback round, `mark-sent`, a
+`case.md` edit or a round advance fails `check-review-manifest --require-complete` (measured, probe
+in `## Progress`), and so, derived from `init_review_manifest.py::helper_dependency_hashes` and
+`init_review_manifest.py::workflow_checker_version`, do a profile edit and any change to the
+workflow code, although nothing the round owns changed; `case-doctor` then reports a sent round as
+broken. Re-running `refresh-round-hashes` and `init-review-manifest` (the quick path) re-attests
+context the review never saw and costs a repair per round. Scoping report calibration out of
+supervisor briefings would fix only the operation log and break the deliberately workflow-neutral
+briefing (`tests/test_supervisor_packets.py::test_common_briefing_is_workflow_neutral_across_packet_generators`).
+The right fix: the closeout records the context it judged, and a closed round is judged against
+that record instead of disk, for the context only.
+Definitions:
+- Attested context: `checker_version`, and the sha256 (or absence) of `case:case.md`,
+  `case:current-round.txt`, `repo:profiles/default.md`, `repo:profiles/local/default.md`,
+  `repo:config/supervisor-deadlines.tsv` and `round:work/operation_log.jsonl` (a missing file is an
+  absent key, as in `init_review_manifest.py::hash_existing_paths`), built by its own function and
+  written by `review-round-closeout` into its `passed` closeout event only.
+- Closed round: the trace's `profile_id` is `supervisor_feedback` and its last event is a
+  `closeout` event with status `passed` that carries an attested context. Other profiles, older
+  closed rounds without the record, and a passed event followed by any later event stay open.
+- Closed-round judgement, requested explicitly by `check-review-manifest` only, per key: helper-check
+  `checker_version` and each recorded `case:`/`repo:` dependency key must equal the attested value
+  (absent equals absent); the briefing's `common_inputs`, `reviewer_profile_inputs` and
+  operation-log calibration record, mapped by prefix (`case:`, `repo:`, `round:`), must match the
+  attested hash or absence, and the operation log's presence in the expected calibration sources
+  is judged by the attested presence, not by disk. Everything else, including outputs, drafts, approvals, review records,
+  evidence, helper-check targets and the other `round:` keys, is judged against disk as today.
+Expected paths:
+- `src/thesis_review_workflow/review_materiality.py`, `src/thesis_review_workflow/cli/review_round_closeout.py`
+- `src/thesis_review_workflow/cli/check_review_manifest.py`, `src/thesis_review_workflow/work_artifacts.py`,
+  `src/thesis_review_workflow/review_packets.py`
+- `tests/test_review_materiality.py`, `tests/test_review_round_closeout.py`,
+  `tests/test_review_manifest_helpers.py`, `tests/test_work_artifacts.py`, `tests/test_supervisor_packets.py`
+- `scripts/smoke-feedback-golden-path`, `docs/workflow-command-surface.md`, `TODO.md`
+Tasks:
+1. `review_round_closeout.py::append_closeout_trace` writes the attested context into the
+   `passed` event; a predicate next to `review_materiality.py::declared_review_phase_from_trace`
+   returns the closed round's attested context or nothing (unreadable or invalid trace: nothing).
+2. `check_review_manifest.py::validate_helper_check_freshness` takes the attested context and, when
+   given, compares `checker_version` and `case:`/`repo:` keys with it; `round:` keys with disk.
+3. The attested context is passed as an explicit keyword through
+   `work_artifacts.py::validate_supporting_work_artifacts` to
+   `review_packets.py::validate_common_briefing_payload`, defaulting to today's strict behavior, so
+   packet handoffs and `refresh-round-hashes` self-checks stay strict.
+4. `check-review-manifest` prints one `WARNING:` line for a closed round naming the closeout time;
+   `init-review-manifest --run-checks` and `case-doctor` must not record or report it as a failure.
+5. Pants tests over a round closed under a temporary repo root. Pass on the closed round: operation
+   log created; `case.md` edit and round advance; profile edit; checker change (a new module under
+   the root's `src/thesis_review_workflow`). Fail: final feedback edit; `notes/assignment.md` edit;
+   the same edits on an open round (no trace, last event `started`/`failed`, a later event after
+   `passed`, a passed event without attested context); the same edits on an `opponent_materials`
+   or `supervisor_report` trace; recorded context that differs from the attested one.
+6. `scripts/smoke-feedback-golden-path::check_delivery` flips to a pass after `mark-sent`, a
+   `case.md` edit and a round advance, then requires that a final-feedback edit fails with
+   `outputs/feedback_student.md: artifact_sha256 does not match current file`.
+7. One paragraph in `docs/workflow-command-surface.md`; delete the TODO.md P0 item "Keep a closed
+   supervisor round's review manifest valid".
+Out of scope: any relaxation for an open round or another profile; approval and amendment
+validation (`review_approvals.py` stays strict); manifest-validator rules added after a round
+closed; rewriting existing case JSON (older closed rounds stay strict until re-closed).
+Verification:
+- `pants test tests/test_review_materiality.py tests/test_review_round_closeout.py tests/test_review_manifest_helpers.py tests/test_work_artifacts.py tests/test_supervisor_packets.py tests/test_refresh_round_hashes.py`
+- `scripts/smoke-feedback-golden-path`, then one at a time `scripts/smoke-review-round-closeout`,
+  `scripts/smoke-review-manifest`, `scripts/smoke-agent-coverage`, `scripts/smoke-refresh-round-hashes`,
+  `scripts/smoke-opponent-closeout`, `scripts/smoke-supervisor-report`
+- `pants run scripts:omen -- complexity --focus <each touched module>` (advisory)
+- `scripts/check-scripts`, `scripts/check-private`, `git diff --check`,
+  `python3 tests/test_plan_contract.py`
 
 ### Slice 5 - Re-measure and close the overlap
 
@@ -158,6 +219,10 @@ Serves: Decision Log F1.
   closeout; after `mark-sent` the closed-round manifest fails on
   `work/common_briefing.json: report_calibration_sources item 3: existing file records must
   include sha256` (Slice 4).
+- 2026-12-03: Slice 4 probe (the golden-path smoke extended after closeout): `mark-sent` fails
+  the closed round on the operation-log calibration record; a `case.md` edit or a round advance
+  adds `common_inputs` staleness and `dependency_sha256` staleness in five helper checks; a
+  feedback edit fails the artifact, approval, snapshot, helper-target and coverage checks.
 
 ## Decision Log
 
@@ -219,6 +284,22 @@ Serves: Decision Log F1.
   - F5 medium, smoke compared only the first error: whole set compared, item 3 bound to
     `work/operation_log.jsonl`.
   Residual: these fixes get a narrow recheck by a subagent, not a second Codex round.
+- 2026-12-03, Slice 4 charter review (one read-only Sonnet subagent, Plan-Change Review); all
+  verified against code and accepted; the rewrite gets one narrow re-check.
+  - (a) `review-round-closeout` writes passed events for every profile (opponent_materials and
+    supervisor_report skills call it): the closed state is limited to `supervisor_feedback`.
+  - (a) a bare passed event attests nothing: the closeout records the context it judged, and a
+    closed round is compared with that record instead of skipping the comparison.
+  - (a) `review_approvals.py::_validate_required_helper_freshness` serves approvals and amendments
+    and only an opponent check: left strict, out of the slice.
+  - (a) an implicit mode in the briefing validator would relax packet handoffs and
+    `refresh-round-hashes`: explicit keyword, set by `check-review-manifest` only.
+  - (b) check-review-manifest reaches the briefing through `work_artifacts.py`, not
+    `validate_common_briefing_artifact`: threaded there; tests and smokes for the shared code added.
+  - (b) scoping report calibration out of supervisor briefings: rejected in Why (neutral-briefing test).
+  - (c) profile edit and checker change labelled derived, not measured.
+  - Narrow re-check: no (a), two (b) under-specifications (operation-log presence; per-key
+    comparison with prefix mapping) fixed in the charter.
 
 ## Final Audit
 
