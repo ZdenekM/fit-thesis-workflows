@@ -3,6 +3,7 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
+import pytest
 from thesis_review_workflow import commands
 from thesis_review_workflow.cli import review_round_closeout
 from thesis_review_workflow.cli.init_review_manifest import sha256_file, workflow_checker_version
@@ -700,6 +701,22 @@ def test_only_passed_closeout_event_attests_existing_context_files(tmp_path: Pat
     assert "events[3].attested_context.dependency_sha256['case:case.md'] must be a sha256 hex string" in (
         validate_review_run_trace_payload(trace)
     )
+
+
+@pytest.mark.parametrize("profile_id", ["supervisor_report", "opponent_materials"])
+def test_a_passed_closeout_of_another_profile_attests_nothing(tmp_path: Path, profile_id: str) -> None:
+    round_dir = tmp_path / "cases" / "case-a" / "rounds" / "round-a"
+    round_dir.mkdir(parents=True)
+    review_round_closeout.append_closeout_trace(
+        round_dir,
+        case_id="case-a",
+        round_id="round-a",
+        profile_id=profile_id,
+        status="passed",
+        command="review-round-closeout",
+    )
+    trace = json.loads((round_dir / "work/review_run_trace.json").read_text(encoding="utf-8"))
+    assert "attested_context" not in trace["events"][-1]
 
 
 def test_closeout_recovery_command_carries_every_declaration() -> None:

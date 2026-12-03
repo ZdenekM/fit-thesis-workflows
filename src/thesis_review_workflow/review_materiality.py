@@ -80,6 +80,8 @@ EARLY_DEFERRED_ROLES = ("typography_formal", "literature_citation", "figure_medi
 # already carries, so synthesis never loses sight of an existing review output.
 EARLY_DEFERRED_SCOPE = "deferred_early_phase"
 REVIEW_RUN_TRACE_REL = "work/review_run_trace.json"
+# The only profile whose closed rounds are judged by a closeout attestation (check-review-manifest).
+ATTESTING_PROFILE = "supervisor_feedback"
 ATTESTED_DEPENDENCY_KEYS = (
     "case:case.md",
     "case:current-round.txt",
@@ -441,7 +443,7 @@ def closed_round_context_from_trace(round_dir: Path) -> ClosedRoundContext | Non
     from thesis_review_workflow.review_pipeline_orchestration import validate_review_run_trace_payload
 
     trace, _ = load_json_object(round_dir / REVIEW_RUN_TRACE_REL)
-    if not trace or trace.get("profile_id") != "supervisor_feedback" or validate_review_run_trace_payload(trace):
+    if not trace or trace.get("profile_id") != ATTESTING_PROFILE or validate_review_run_trace_payload(trace):
         return None
     parents = round_dir.resolve().parents
     if len(parents) < 2 or trace["case_id"] != parents[1].name or trace["round_id"] != round_dir.name:

@@ -3890,7 +3890,7 @@ def write_feedback_test_trace(round_dir: Path, state: str) -> None:
             actor="operator",
             summary="Sent to the student.",
             command="mark-sent",
-            details={"on": "2026-12-03"},
+            details={"on": "2026-12-03", "sha256": sha256_file(round_dir / "outputs/feedback_student.md")},
         )
     if state in {"later_event", "legacy_pass"}:
         path = round_dir / REVIEW_RUN_TRACE_REL
@@ -4118,3 +4118,69 @@ def test_attested_keys_cover_the_briefing_and_feedback_helper_context(tmp_path: 
     for check in ("check-supervisor-ready", "check-feedback-language", "check-feedback-output"):
         external = {key for key in helper_dependency_hashes(round_dir, check) if key.startswith(("case:", "repo:"))}
         assert external <= set(ATTESTED_DEPENDENCY_KEYS), check
+
+
+def test_closed_helper_record_regenerated_without_an_attested_file_is_stale(feedback_manifest: Path) -> None:
+    # The local profile existed at closeout and was deleted; a record regenerated afterwards lacks it.
+    from thesis_review_workflow.cli.check_review_manifest import validate_helper_check_freshness
+
+    root = feedback_manifest.parents[3]
+    profile = root / "profiles/local/default.md"
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    profile.write_text("local\n", encoding="utf-8")
+    check = {
+        "check": "check-supervisor-ready",
+        "checker_version": workflow_checker_version(root),
+        "dependency_sha256": helper_dependency_hashes(feedback_manifest, "check-supervisor-ready"),
+    }
+    attested = {
+        "checker_version": check["checker_version"],
+        "dependency_sha256": {
+            key: digest for key, digest in check["dependency_sha256"].items() if key.startswith(("case:", "repo:"))
+        },
+    }
+    errors: list[str] = []
+    validate_helper_check_freshness(check, feedback_manifest, errors, attested_context=attested)
+    assert errors == []
+
+    profile.unlink()
+    check["dependency_sha256"] = helper_dependency_hashes(feedback_manifest, "check-supervisor-ready")
+    validate_helper_check_freshness(check, feedback_manifest, errors, attested_context=attested)
+    assert errors == ["helper_checks check-supervisor-ready: dependency_sha256 is stale"]
+
+
+def test_closed_helper_dependency_outside_the_attestation_is_judged_against_disk(
+    feedback_manifest: Path, monkeypatch
+) -> None:
+    from thesis_review_workflow.cli.check_review_manifest import validate_helper_check_freshness
+
+    root = feedback_manifest.parents[3]
+    named = root / "profiles/local/named.md"
+    named.parent.mkdir(parents=True, exist_ok=True)
+    named.write_text("named profile\n", encoding="utf-8")
+    declared = init_review_manifest.helper_dependency_paths
+
+    def with_named_profile(round_dir: Path, check_name: str) -> list[tuple[str, Path]]:
+        return [*declared(round_dir, check_name), ("repo:profiles/local/named.md", named)]
+
+    monkeypatch.setattr(init_review_manifest, "helper_dependency_paths", with_named_profile)
+    check = {
+        "check": "check-supervisor-ready",
+        "checker_version": workflow_checker_version(root),
+        "dependency_sha256": helper_dependency_hashes(feedback_manifest, "check-supervisor-ready"),
+    }
+    from thesis_review_workflow.review_materiality import ATTESTED_DEPENDENCY_KEYS
+
+    attested = {
+        "checker_version": check["checker_version"],
+        "dependency_sha256": {
+            key: digest for key, digest in check["dependency_sha256"].items() if key in ATTESTED_DEPENDENCY_KEYS
+        },
+    }
+    errors: list[str] = []
+    validate_helper_check_freshness(check, feedback_manifest, errors, attested_context=attested)
+    assert errors == [], "an unchanged dependency outside the attestation must pass"
+
+    named.write_text("edited\n", encoding="utf-8")
+    validate_helper_check_freshness(check, feedback_manifest, errors, attested_context=attested)
+    assert errors == ["helper_checks check-supervisor-ready: dependency_sha256 is stale"]

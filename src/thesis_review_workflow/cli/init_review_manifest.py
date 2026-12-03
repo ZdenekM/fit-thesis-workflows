@@ -50,8 +50,8 @@ from thesis_review_workflow.review_manifest import (
     apply_supporting_work_dependency_refs,
     merge_supporting_work_artifacts,
 )
-from thesis_review_workflow.supervisor_report_calibration import supervisor_report_calibration_profile_check_targets
 from thesis_review_workflow.supervisor_reading_pass import SUPERVISOR_READING_PASS_REL
+from thesis_review_workflow.supervisor_report_calibration import supervisor_report_calibration_profile_check_targets
 from thesis_review_workflow.theses_checker_summary import (
     THESES_CHECKER_SUMMARY_REL,
     round_uses_theses_checker_summary,
@@ -123,7 +123,8 @@ def hash_tree(label_prefix: str, base: Path) -> dict[str, str]:
     return hashes
 
 
-def helper_dependency_hashes(round_dir: Path, check_name: str) -> dict[str, str]:
+def helper_dependency_paths(round_dir: Path, check_name: str) -> list[tuple[str, Path]]:
+    """The individual files a helper check depends on, as (key, path); directory trees are separate."""
     base_check_name = check_name.split(":", 1)[0]
     case_dir = case_dir_from_round(round_dir)
     root = repo_root_from_round(round_dir)
@@ -166,26 +167,33 @@ def helper_dependency_hashes(round_dir: Path, check_name: str) -> dict[str, str]
         )
     if base_check_name == "check-agent-coverage":
         paths.append(("round:work/reuse/reuse_index.json", round_dir / "work" / "reuse" / "reuse_index.json"))
-    hashes = hash_existing_paths(paths)
+    if base_check_name == "check-opponent-report":
+        if round_uses_report_calibration_basis(round_dir):
+            paths.append(("round:work/report_calibration_basis.json", round_dir / REPORT_CALIBRATION_BASIS_REL))
+        if round_uses_theses_checker_summary(round_dir):
+            paths.extend(theses_checker_summary_dependency_files(round_dir))
+    if base_check_name == "check-report-calibration":
+        paths.extend(report_calibration_dependency_files(round_dir))
+    if base_check_name == "check-theses-checker-summary":
+        paths.extend(theses_checker_summary_dependency_files(round_dir))
+    return paths
+
+
+def helper_dependency_keys(round_dir: Path, check_name: str) -> set[str]:
+    """Keys of the individual files a helper check declares, whether or not they exist now."""
+    return {label for label, _path in helper_dependency_paths(round_dir, check_name)}
+
+
+def helper_dependency_hashes(round_dir: Path, check_name: str) -> dict[str, str]:
+    base_check_name = check_name.split(":", 1)[0]
+    hashes = hash_existing_paths(helper_dependency_paths(round_dir, check_name))
     if base_check_name in {"check-round-ready", "check-supervisor-ready"}:
         hashes.update(hash_tree("round:inputs", round_dir / "inputs"))
         hashes.update(hash_tree("round:extracted", round_dir / "extracted"))
     if base_check_name in {"check-opponent-report", "check-supervisor-report"}:
         hashes.update(hash_tree("round:work/submitted_reports", round_dir / "work" / "submitted_reports"))
     if base_check_name == "check-opponent-report":
-        if round_uses_report_calibration_basis(round_dir):
-            hashes.update(
-                hash_existing_paths(
-                    [("round:work/report_calibration_basis.json", round_dir / REPORT_CALIBRATION_BASIS_REL)]
-                )
-            )
-        if round_uses_theses_checker_summary(round_dir):
-            hashes.update(hash_existing_paths(theses_checker_summary_dependency_files(round_dir)))
         hashes.update(hash_tree("round:extracted/submitted_reports", round_dir / "extracted" / "submitted_reports"))
-    if base_check_name == "check-report-calibration":
-        hashes.update(hash_existing_paths(report_calibration_dependency_files(round_dir)))
-    if base_check_name == "check-theses-checker-summary":
-        hashes.update(hash_existing_paths(theses_checker_summary_dependency_files(round_dir)))
     if base_check_name == "check-supervisor-report":
         hashes.update(hash_tree("round:work/review_deltas", round_dir / "work" / "review_deltas"))
     return hashes
@@ -367,9 +375,7 @@ def output_artifacts(round_dir: Path, existing: dict[str, Any]) -> list[dict[str
             recorded = str(review.get("used_findings") or "").strip()
             upgraded = default_review(effective_scope, covered_by, recorded or used_findings)
             if recorded:
-                upgraded["evidence_hash"] = str(
-                    review.get("evidence_hash") or previous.get("artifact_sha256") or ""
-                )
+                upgraded["evidence_hash"] = str(review.get("evidence_hash") or previous.get("artifact_sha256") or "")
             review = upgraded
         elif effective_scope == "covered_by_synthesis" and not review.get("covered_by_artifact"):
             review = {

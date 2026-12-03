@@ -899,6 +899,7 @@ def validate_common_briefing_payload(
         ("context_handoffs", round_dir),
     ):
         _validate_record_list(loaded.get(field), f"{rel_path}: {field}", base, errors, attested_records.get(field, {}))
+    _require_attested_rows(loaded, rel_path, attested_records, errors)
     if report_calibration_scope == "not_applicable":
         _validate_report_calibration_absent(loaded, rel_path, errors)
     else:
@@ -917,6 +918,18 @@ ATTESTED_BRIEFING_FIELDS = (
     ("reviewer_profile_inputs", "repo", PROFILE_INPUTS),
     ("report_calibration_sources", "round", (OPERATION_LOG_REL.as_posix(),)),
 )
+
+
+def _require_attested_rows(
+    loaded: dict[str, object], rel_path: str, attested_records: dict[str, dict[str, str | None]], errors: list[str]
+) -> None:
+    """An input present at closeout must keep its briefing row; dropping it would hide the input."""
+    for field in ("common_inputs", "reviewer_profile_inputs"):
+        rows = loaded.get(field)
+        recorded = {row.get("path") for row in rows if isinstance(row, dict)} if isinstance(rows, list) else set()
+        for path, digest in attested_records.get(field, {}).items():
+            if digest is not None and path not in recorded:
+                errors.append(f"{rel_path}: {field} lacks the record of {path} attested at closeout")
 
 
 def _attested_briefing_records(

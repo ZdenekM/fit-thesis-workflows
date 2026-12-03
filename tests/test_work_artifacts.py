@@ -797,3 +797,18 @@ def test_input_provenance_is_validated_not_merely_registered(tmp_path: Path) -> 
     errors = validate_supporting_work_artifacts(records, round_dir, case_id="case-a", round_id="round-a")
 
     assert any("sha256 does not match" in error for error in errors)
+
+
+def test_closed_briefing_must_keep_the_rows_attested_at_closeout() -> None:
+    from thesis_review_workflow.review_packets import _require_attested_rows
+
+    attested = {"reviewer_profile_inputs": {"profiles/local/default.md": "a" * 64, "profiles/default.md": None}}
+    errors: list[str] = []
+    _require_attested_rows({"common_inputs": [], "reviewer_profile_inputs": []}, "brief", attested, errors)
+    assert errors == [
+        "brief: reviewer_profile_inputs lacks the record of profiles/local/default.md attested at closeout"
+    ]
+    errors.clear()
+    rows = {"reviewer_profile_inputs": [{"path": "profiles/local/default.md"}]}
+    _require_attested_rows(rows, "brief", attested, errors)
+    assert errors == []

@@ -35,9 +35,11 @@ from thesis_review_workflow.commands import (
 from thesis_review_workflow.review_delta import review_delta_closeout_errors
 from thesis_review_workflow.review_materiality import (
     ATTESTED_DEPENDENCY_KEYS,
+    ATTESTING_PROFILE,
     DECLARABLE_CODE_SOURCES,
     DECLARABLE_PHASES,
     AttestedContext,
+    closed_round_context_from_trace,
     declared_code_source_from_trace,
     declared_review_phase_from_trace,
 )
@@ -701,7 +703,9 @@ def append_closeout_trace(
         output_refs=tuple(ref for ref in (MANIFEST_REL, COVERAGE_REL) if (round_dir / ref).is_file()),
         source_sha256=trace_hashes(round_dir, (REVIEW_ROLE_PLAN_REL,)),
         output_sha256=trace_hashes(round_dir, (MANIFEST_REL, COVERAGE_REL)),
-        attested_context=build_attested_context(round_dir) if status == "passed" else None,
+        attested_context=(
+            build_attested_context(round_dir) if status == "passed" and profile_id == ATTESTING_PROFILE else None
+        ),
     )
     payload: dict[str, Any]
     try:
@@ -807,6 +811,21 @@ def main(argv: list[str] | None = None) -> int:
         print_summary(round_dir, profile_id=profile.profile_id, steps=[preflight])
         return preflight.returncode
 
+    if closed_round_context_from_trace(round_dir) is not None:
+        # A re-run must not be judged by the previous closeout's attestation: the steps below
+        # refresh the briefing and helper records from current files, so retire it first.
+        try:
+            append_closeout_trace(
+                round_dir,
+                case_id=args.case_id,
+                round_id=round_id,
+                profile_id=profile.profile_id,
+                status="started",
+                command=f"review-round-closeout --profile {profile.profile_id} {args.case_id} {round_id}",
+            )
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: cannot retire the previous closeout attestation: {exc}", file=sys.stderr)
+            return 1
     steps = generic_closeout_steps(root, case_id=args.case_id, round_id=round_id, profile_id=profile.profile_id)
     if steps and steps[0].label == "Free-space preflight" and not steps[0].ok:
         print_first_failure_summary(

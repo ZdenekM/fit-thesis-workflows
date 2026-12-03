@@ -113,7 +113,8 @@ its trace event the context it judged: the checker version and the hashes of
 deadlines and `work/operation_log.jsonl`. While that event is the last one in
 the trace, `check-review-manifest` judges the operation log, which
 `render-feedback` and `mark-sent` append to, by that record. Once `mark-sent`
-has recorded a delivery or a withheld decision, it also judges the case,
+has recorded a delivery or a withheld decision of this round for the current
+final feedback, it also judges the case,
 profile, deadline and checker context by the record, so later case edits,
 round advances, profile calibration and workflow-code changes do not fail a
 delivered round. Before that, such drift is still reported. Everything the
@@ -123,7 +124,8 @@ later trace event, a closeout from before this record existed, another
 profile, or a case or repository dependency outside the record keeps the
 strict comparison with current files. Re-running `init-review-manifest` or
 `refresh-round-hashes` on such a round records current context, which no longer
-matches the closeout's record; a fresh `review-round-closeout` re-attests it.
+matches the closeout's record; a fresh `review-round-closeout` first retires
+the previous record and then re-attests the current context.
 
 `record-workflow-operation` is the lightweight reconstruction surface for case
 work. It appends JSONL events to `work/operation_log.jsonl` when a role fails,

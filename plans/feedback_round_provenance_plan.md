@@ -141,7 +141,8 @@ Definitions:
   `closeout` event with status `passed` that carries an attested context. Other profiles, older
   closed rounds without the record, and a passed event followed by any later event stay open.
 - Delivered closed round: a closed round whose operation log holds a `mark-sent` delivery or
-  withheld decision (`delivery.py::delivery_records`). A closed round judges only the operation-log
+  withheld decision of this round for the current final feedback
+  (`delivery.py::current_feedback_decided`). A closed round judges only the operation-log
   record by the attestation (`render-feedback` appends to it before sending); a delivered one
   judges the whole attested context, so pre-send drift is still reported.
 - Closed-round judgement, requested explicitly by `check-review-manifest` only, per key: helper-check
@@ -152,11 +153,14 @@ Definitions:
   is judged by the attested presence, not by disk. Everything else, including outputs, drafts, approvals, review records,
   evidence, helper-check targets and the other `round:` keys, is judged against disk as today.
 Expected paths:
-- `src/thesis_review_workflow/review_materiality.py`, `src/thesis_review_workflow/cli/review_round_closeout.py`
+- `src/thesis_review_workflow/review_materiality.py`, `src/thesis_review_workflow/cli/review_round_closeout.py`,
+  `src/thesis_review_workflow/cli/init_review_manifest.py`, `src/thesis_review_workflow/delivery.py`,
+  `src/thesis_review_workflow/review_pipeline_orchestration.py`
 - `src/thesis_review_workflow/cli/check_review_manifest.py`, `src/thesis_review_workflow/work_artifacts.py`,
   `src/thesis_review_workflow/review_packets.py`
 - `tests/test_review_materiality.py`, `tests/test_review_round_closeout.py`,
-  `tests/test_review_manifest_helpers.py`, `tests/test_work_artifacts.py`, `tests/test_supervisor_packets.py`
+  `tests/test_review_manifest_helpers.py`, `tests/test_work_artifacts.py`, `tests/test_supervisor_packets.py`,
+  `tests/test_delivery.py`
 - `scripts/smoke-feedback-golden-path`, `docs/workflow-command-surface.md`, `TODO.md`
 Tasks:
 1. `review_round_closeout.py::append_closeout_trace` writes the attested context into the
@@ -177,7 +181,7 @@ Tasks:
    `passed`, a passed event without attested context); the same edits on an `opponent_materials`
    or `supervisor_report` trace; recorded context that differs from the attested one.
 6. `scripts/smoke-feedback-golden-path::check_delivery` flips to a pass after `mark-sent`, a
-   `case.md` edit and a round advance, then requires that a final-feedback edit fails with
+   re-closeout of the delivered round, a `case.md` edit and a round advance, then requires that a final-feedback edit fails with
    `outputs/feedback_student.md: artifact_sha256 does not match current file`.
 7. One paragraph in `docs/workflow-command-surface.md`; delete the TODO.md P0 item "Keep a closed
    supervisor round's review manifest valid".
@@ -185,10 +189,10 @@ Out of scope: any relaxation for an open round or another profile; approval and 
 validation (`review_approvals.py` stays strict); manifest-validator rules added after a round
 closed; rewriting existing case JSON (older closed rounds stay strict until re-closed).
 Verification:
-- `pants test tests/test_review_materiality.py tests/test_review_round_closeout.py tests/test_review_manifest_helpers.py tests/test_work_artifacts.py tests/test_supervisor_packets.py tests/test_refresh_round_hashes.py`
+- `pants test tests/test_review_materiality.py tests/test_review_round_closeout.py tests/test_review_manifest_helpers.py tests/test_work_artifacts.py tests/test_supervisor_packets.py tests/test_refresh_round_hashes.py tests/test_review_pipeline_orchestration.py tests/test_review_approvals.py tests/test_delivery.py tests/test_case_doctor_summary.py`
 - `scripts/smoke-feedback-golden-path`, then one at a time `scripts/smoke-review-round-closeout`,
   `scripts/smoke-review-manifest`, `scripts/smoke-agent-coverage`, `scripts/smoke-refresh-round-hashes`,
-  `scripts/smoke-opponent-closeout`, `scripts/smoke-supervisor-report`
+  `scripts/smoke-opponent-closeout`, `scripts/smoke-supervisor-report`, `scripts/smoke-opponent-report`
 - `pants run scripts:omen -- complexity --focus <each touched module>` (advisory)
 - `scripts/check-scripts`, `scripts/check-private`, `git diff --check`,
   `python3 tests/test_plan_contract.py`
@@ -318,6 +322,19 @@ Serves: Decision Log F1.
   checks do not re-apply to delivered rounds (charter out of scope). Kept: cumulative edits in the
   closed test (realistic order); the attested-log-edit case is covered at unit level in
   `tests/test_work_artifacts.py`. Noted: trace-validator `isinstance` guards are part of the slice.
+- 2026-12-03, Slice 4 Codex round (`scripts/agent-review --profile slice-review`, gpt-6.2-astra
+  xhigh, on 5d6c83c..76f1a84; maintainer artifact `.ai/local/review-provenance-slice4-codex.json`,
+  citations 5/5). All accepted; fixes get a narrow subagent recheck, not a second Codex round.
+  - F1 high, any delivery record (foreign case/round, earlier version) unlocked the whole context:
+    `delivery.py::current_feedback_decided`, with tests for each case.
+  - F2 high, a re-closeout after `mark-sent` failed against the previous attestation (reproduced by
+    the smoke): closeout retires a closed round's attestation with a `started` event first; the
+    smoke re-closes the delivered round.
+  - F3 high, a record regenerated after an attested file was deleted passed, and unattested
+    dependencies were dropped: keys come from `init_review_manifest.py::helper_dependency_paths`
+    (declared files), attested keys from the record, the rest from disk; two tests.
+  - F4 medium, a briefing could drop an attested input row: `review_packets.py::_require_attested_rows`.
+  - F5 medium, every profile built the attestation: only `supervisor_feedback`, with a test.
 
 ## Final Audit
 

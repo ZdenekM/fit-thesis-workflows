@@ -28,7 +28,7 @@ from thesis_review_workflow.cli.context import (
     validate_id,
 )
 from thesis_review_workflow.commands import repo_command_environment, resolve_repo_command
-from thesis_review_workflow.delivery import delivery_records
+from thesis_review_workflow.delivery import current_feedback_decided
 from thesis_review_workflow.helper_checks import helper_check_id_error
 from thesis_review_workflow.literature_source_acquisition import SOURCE_ACQUISITION_REL
 from thesis_review_workflow.opponent_calibration import calibration_profile_check_targets
@@ -46,6 +46,7 @@ from thesis_review_workflow.review_approvals import (
 )
 from thesis_review_workflow.review_manifest import claim_basis_applies_to_artifact, claim_basis_dependency_refs
 from thesis_review_workflow.review_materiality import (
+    ATTESTED_DEPENDENCY_KEYS,
     AttestedContext,
     closed_round_context_from_trace,
     validate_materiality_workflow_limitations,
@@ -469,6 +470,7 @@ def validate_helper_check_freshness(
     # init-review-manifest during module import.
     from thesis_review_workflow.cli.init_review_manifest import (
         helper_dependency_hashes,
+        helper_dependency_keys,
         repo_root_from_round,
         workflow_checker_version,
     )
@@ -490,16 +492,14 @@ def validate_helper_check_freshness(
         return
     expected = helper_dependency_hashes(round_dir, name)
     if attested_context is not None:
-        # Each helper records its own subset of the case and repository dependencies: a key
-        # it recorded, or one it would record now, must carry the value attested at closeout.
-        external = ("case:", "repo:")
-        named = set(recorded_dependencies) | set(expected)
-        expected = {key: digest for key, digest in expected.items() if not key.startswith(external)}
-        expected.update(
-            (key, digest)
-            for key, digest in attested_context["dependency_sha256"].items()
-            if key.startswith(external) and key in named
-        )
+        # Keys the closeout attested are judged by its record, present or absent, for every file
+        # this helper declares; all other keys, inside the round or not, are judged against disk.
+        attested_keys = set(ATTESTED_DEPENDENCY_KEYS)
+        attested = attested_context["dependency_sha256"]
+        expected = {key: digest for key, digest in expected.items() if key not in attested_keys}
+        for key in helper_dependency_keys(round_dir, name) & attested_keys:
+            if key in attested:
+                expected[key] = attested[key]
     if recorded_dependencies != expected:
         errors.append(f"helper_checks {name}: dependency_sha256 is stale")
 
@@ -917,7 +917,8 @@ def closed_round_judgement(
 
     From the passed closeout on, the operation log (which render-feedback and mark-sent append to)
     is judged as attested. Case, profile, deadline and checker context is judged as attested only
-    once a delivery or withheld decision is recorded; before that, drift is still reported.
+    once a delivery or withheld decision covers the current final feedback; before that, drift is
+    still reported.
     """
     context = closed_round_context_from_trace(round_dir)
     if context is None:
@@ -926,7 +927,7 @@ def closed_round_judgement(
         "checker_version": context["checker_version"],
         "dependency_sha256": context["dependency_sha256"],
     }
-    if delivery_records(round_dir):
+    if current_feedback_decided(round_dir):
         warnings.append(
             f"closed and delivered supervisor-feedback round: case, profile, deadline, operation-log and "
             f"checker context judged as attested at closeout {context['completed_at']} "

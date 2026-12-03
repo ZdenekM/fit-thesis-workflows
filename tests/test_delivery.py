@@ -7,6 +7,7 @@ from pathlib import Path
 
 from thesis_review_workflow.cli import case_doctor, mark_sent
 from thesis_review_workflow.delivery import (
+    current_feedback_decided,
     delivery_records,
     round_delivery_lines,
     round_delivery_summary,
@@ -238,3 +239,37 @@ def test_codex_round_delivery_cases(tmp_path: Path, monkeypatch, capsys) -> None
     (round_dir / "work" / "operation_log.jsonl").write_bytes(b"\xff\xfe")
     assert run("case-a", "--withheld", "x") == 1
     assert "repair work/operation_log.jsonl first" in capsys.readouterr().err
+
+
+def test_only_a_decision_of_this_round_on_the_current_feedback_counts(tmp_path: Path, monkeypatch) -> None:
+    # check-review-manifest judges a closed round's whole attested context only after this.
+    _root, round_dir = make_round(tmp_path, monkeypatch)
+    feedback = round_dir / "outputs" / "feedback_student.md"
+    feedback.write_text("version A\n", encoding="utf-8")
+    assert not current_feedback_decided(round_dir)
+
+    append_operation(
+        round_dir,
+        case_id="case-b",
+        round_id=round_dir.name,
+        operation="student-delivery",
+        status="skipped",
+        actor="test",
+        summary="Copied from another case.",
+        details={"on": "2026-11-24", "reason": "copied"},
+    )
+    assert not current_feedback_decided(round_dir), "a foreign record must not count"
+
+    render(round_dir, b"A")
+    assert run("case-a", "--date", "2026-11-25") == 0
+    assert current_feedback_decided(round_dir), "a send of a final render of the current bytes counts"
+
+    feedback.write_text("version B\n", encoding="utf-8")
+    assert not current_feedback_decided(round_dir), "a send of an earlier version must not count"
+
+    assert run("case-a", "--artifact", "outputs/feedback_student.md", "--date", "2026-11-26") == 0
+    assert current_feedback_decided(round_dir), "a send of the current Markdown counts"
+
+    feedback.write_text("version C\n", encoding="utf-8")
+    assert run("case-a", "--withheld", "not this round", "--date", "2026-11-27") == 0
+    assert current_feedback_decided(round_dir), "a withheld decision for the round counts"

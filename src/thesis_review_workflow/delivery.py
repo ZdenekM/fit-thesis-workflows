@@ -72,30 +72,54 @@ def final_renders(round_dir: Path) -> list[FinalRender]:
     return renders
 
 
+def _delivery_record(record: dict[str, Any]) -> DeliveryRecord | None:
+    if record.get("operation") != DELIVERY_OPERATION:
+        return None
+    details = _details(record)
+    status = "sent" if record.get("status") == "passed" else "withheld" if record.get("status") == "skipped" else ""
+    on = str(details.get("on", ""))
+    sha256 = str(details.get("sha256", ""))
+    # A hand-edited or malformed record is not a statement that something reached the student.
+    if not status or not DATE_RE.match(on) or (sha256 and not SHA256_RE.match(sha256)):
+        return None
+    return DeliveryRecord(
+        status=status,
+        on=on,
+        sha256=sha256,
+        artifacts=_artifacts(record),
+        reason=str(details.get("reason", "")),
+        channel=str(details.get("channel", "")),
+    )
+
+
 def delivery_records(round_dir: Path) -> list[DeliveryRecord]:
     records, _ = load_operation_log(round_dir)
-    found: list[DeliveryRecord] = []
+    return [found for found in map(_delivery_record, records) if found is not None]
+
+
+def current_feedback_decided(round_dir: Path) -> bool:
+    """Whether this round's log records a delivery decision for the current final feedback.
+
+    A record of another case or round does not count. A send counts when its digest is the current
+    `outputs/feedback_student.md` or a final render of those bytes; a withheld decision counts for
+    that version or, without a digest, for the round as a whole.
+    """
+
+    feedback = round_dir / FEEDBACK_REL
+    if not feedback.is_file():
+        return False
+    current = sha256_file(feedback)
+    covered = {current} | {render.pdf_sha256 for render in final_renders(round_dir) if render.source_sha256 == current}
+    records, _ = load_operation_log(round_dir)
     for record in records:
-        if record.get("operation") != DELIVERY_OPERATION:
+        if record.get("case_id") != round_dir.parents[1].name or record.get("round_id") != round_dir.name:
             continue
-        details = _details(record)
-        status = "sent" if record.get("status") == "passed" else "withheld" if record.get("status") == "skipped" else ""
-        on = str(details.get("on", ""))
-        sha256 = str(details.get("sha256", ""))
-        # A hand-edited or malformed record is not a statement that something reached the student.
-        if not status or not DATE_RE.match(on) or (sha256 and not SHA256_RE.match(sha256)):
+        found = _delivery_record(record)
+        if found is None:
             continue
-        found.append(
-            DeliveryRecord(
-                status=status,
-                on=on,
-                sha256=sha256,
-                artifacts=_artifacts(record),
-                reason=str(details.get("reason", "")),
-                channel=str(details.get("channel", "")),
-            )
-        )
-    return found
+        if found.sha256 in covered or (found.status == "withheld" and not found.sha256):
+            return True
+    return False
 
 
 def undelivered_renders(round_dir: Path) -> list[FinalRender]:

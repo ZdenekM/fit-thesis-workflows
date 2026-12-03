@@ -261,6 +261,13 @@ closeout() {
 check_delivery() {
   checked scripts/mark-sent "$case_id" "$round_id" --artifact "$final"
   checked scripts/check-review-manifest --require-complete "$case_id" "$round_id"
+  # Re-closing a delivered round re-attests its context and must pass on the first run.
+  if ! closeout; then
+    cat "$TMPDIR/closeout" >&2
+    echo "$provider: re-closing the delivered round failed" >&2
+    exit 1
+  fi
+  checked scripts/check-review-manifest --require-complete "$case_id" "$round_id"
   echo "Consultation complete." >>"$case_dir/case.md"
   mkdir "$case_dir/rounds/round-b"
   echo round-b >"$case_dir/current-round.txt"
