@@ -95,6 +95,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--github-url", action="append", default=[], metavar="URL")
     parser.add_argument("--theses-report", action="append", default=[], metavar="ROUND_REL_PATH")
     parser.add_argument("--reviewed-report-draft", action="append", default=[], metavar="ROUND_REL_PATH")
+    parser.add_argument(
+        "--working-doc",
+        action="append",
+        default=[],
+        metavar="ROUND_REL_PATH",
+        help="The student's working document as stored by import-working-doc (inputs/working-doc-*.docx).",
+    )
     parser.add_argument("--submission-bundle", action="append", default=[], metavar="ROUND_REL_PATH")
     parser.add_argument(
         "--bundle-classification",
@@ -193,6 +200,7 @@ def material_descriptors_from_args(args: argparse.Namespace) -> tuple[RoundMater
         ("code_directory", args.code_directory),
         ("theses_similarity_report", args.theses_report),
         ("reviewed_report_draft", args.reviewed_report_draft),
+        ("working_document", args.working_doc),
     ]:
         materials.extend(RoundMaterialDescriptor(kind, path=value, currentness=currentness) for value in values)
     for url in args.github_url:

@@ -51,6 +51,7 @@ shell_sources(
         "import-github-code",
         "import-round",
         "import-theses-report",
+        "import-working-doc",
         "init-review-manifest",
         "inventory-submission-bundle",
         "materialize-submission-bundle",
@@ -212,6 +213,7 @@ WORKFLOW_CLI_RUNTIME_DEPS = [
     "src/thesis_review_workflow/cli:import_github_code",
     "src/thesis_review_workflow/cli:import_round",
     "src/thesis_review_workflow/cli:import_theses_report",
+    "src/thesis_review_workflow/cli:import_working_doc",
     "src/thesis_review_workflow/cli:init_review_manifest",
     "src/thesis_review_workflow/cli:inventory_submission_bundle",
     "src/thesis_review_workflow/cli:materialize_submission_bundle",
@@ -731,6 +733,16 @@ pex_binary(
     execution_mode="venv",
     layout="packed",
     output_path="workflow-tools/pex/import-theses-report",
+    tags=["workflow-tool"],
+)
+
+pex_binary(
+    name="import_working_doc_tool",
+    entry_point="thesis_review_workflow.cli.import_working_doc:console_main",
+    dependencies=WORKFLOW_CLI_RUNTIME_DEPS,
+    execution_mode="venv",
+    layout="packed",
+    output_path="workflow-tools/pex/import-working-doc",
     tags=["workflow-tool"],
 )
 

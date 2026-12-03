@@ -65,6 +65,7 @@ WORKFLOW_COMMAND_MODULES = {
     "import-github-code": "thesis_review_workflow.cli.import_github_code",
     "import-round": "thesis_review_workflow.cli.import_round",
     "import-theses-report": "thesis_review_workflow.cli.import_theses_report",
+    "import-working-doc": "thesis_review_workflow.cli.import_working_doc",
     "init-review-manifest": "thesis_review_workflow.cli.init_review_manifest",
     "inventory-submission-bundle": "thesis_review_workflow.cli.inventory_submission_bundle",
     "materialize-submission-bundle": "thesis_review_workflow.cli.materialize_submission_bundle",

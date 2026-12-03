@@ -405,6 +405,30 @@ záznamu dostanou taky, ale bez hashe - hashování stromů do tohoto slice nepa
 disku, takže vymyšlený hash, chybějící soubor nebo cesta mimo round selžou.
 `case-doctor` to vypisuje v sekci Input Provenance.
 
+### Pracovní Dokument Studenta
+
+Sdílený pracovní dokument (Google Doc stažený jako `.docx`, aby zůstaly obrázky a
+komentáře) se do roundu dostává jedním příkazem:
+
+```bash
+scripts/import-working-doc <case-id> <soubor.docx> [round-id] [--date RRRR-MM-DD]
+scripts/import-working-doc <case-id> <soubor.docx> --previous rounds/<round>/inputs/<starší>.docx
+```
+
+Uloží ho jako `inputs/working-doc-<datum>.docx` (druhá verze téhož dne dostane
+`-2`) a zapíše ho do `work/input_provenance.json` s rolí `working_document`. Do
+`extracted/` napíše text s nadpisy, seznamy, tabulkami a odkazy, komentáře i s
+odpověďmi a textem, ke kterému se vážou, obrázky (jen u nejnovějšího importu v
+roundu, protože obrázky v `extracted/` se počítají jako media evidence) a
+strukturální porovnání s předchozím importem v případu podle nadpisů, komentářů a
+obsahu obrázků. Odvozené soubory zůstávají v `extracted/`, kterou zrcadlo lokálního
+RAG nekopíruje. `--previous` jednou pojmenuje verzi uloženou dřív, než příkaz
+existoval. Import se staví bokem a publikuje naráz, takže přerušený běh stačí
+pustit znovu.
+
+Pro `review-round-start` je dokument materiál roundu:
+`--working-doc inputs/working-doc-<datum>.docx`.
+
 ## Round Lifecycle
 
 Normální agentní workflow nejde přímo od readiness checku k syntéze. Sdílená

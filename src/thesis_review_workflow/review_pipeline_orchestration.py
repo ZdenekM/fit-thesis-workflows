@@ -76,6 +76,7 @@ MATERIAL_KINDS = {
     "theses_similarity_report",
     "reviewed_report_draft",
     "submission_bundle",
+    "working_document",
 }
 BUNDLE_CLASSIFICATIONS = {"", "container_bundle", "reference_bundle"}
 ROUND_START_NEXT_COMMAND = "prepare-review-round"
@@ -1290,6 +1291,10 @@ def validate_round_material_descriptor(material: RoundMaterialDescriptor) -> lis
         errors.append(f"{material.path}: path must be a safe round-relative path")
     if material.kind == "submission_bundle" and material.path and not material.path.startswith("inputs/"):
         errors.append(f"{material.path}: submission bundle path must be under inputs/")
+    if material.kind == "working_document" and material.path and not (
+        material.path.startswith("inputs/") and material.path.casefold().endswith(".docx")
+    ):
+        errors.append(f"{material.path}: a working document must be a .docx under inputs/ (import-working-doc)")
     for rel_path in material.decomposed_authoritative_refs:
         if not is_safe_round_relative_path(rel_path):
             errors.append(f"{rel_path}: decomposed authoritative ref must be a safe round-relative path")
