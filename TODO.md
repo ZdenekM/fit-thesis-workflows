@@ -62,6 +62,7 @@
 - [ ] Keep a closed supervisor round's review manifest valid after later operator actions.
    - Measured 2026-12-03 on three closed consultation rounds: `scripts/check-review-manifest --require-complete` fails on each, because `work/common_briefing.json` hashes `case.md`, the reviewer profiles and `work/operation_log.jsonl`, which later case edits, profile calibration, `render-feedback` and `mark-sent` all change after closeout.
    - The operation log is hashed as an opponent report-calibration source (`report_calibration.py::REPORT_CALIBRATION_SOURCE_PATHS`), and the shared briefing is deliberately workflow-neutral (`tests/test_supervisor_packets.py::test_common_briefing_is_workflow_neutral_across_packet_generators`), so supervisor rounds inherit it. Decide between scoping report calibration out of supervisor briefings and judging a closed round against what existed at closeout; coordinate with `plans/review_manifest_closeout_repair_plan.md`.
+   - Owned by `plans/feedback_round_provenance_plan.md` Slice 4, which also covers the helper-check and checker-version hashes.
 
 ## P1 - Evidence Coverage
 
