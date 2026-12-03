@@ -92,6 +92,7 @@ shell_sources(
         "smoke-evidence-presence",
         "smoke-evaluation-claims",
         "smoke-export-opponent-report",
+        "smoke-feedback-golden-path",
         "smoke-feedback-language",
         "smoke-feedback-output",
         "smoke-figure-media-review",

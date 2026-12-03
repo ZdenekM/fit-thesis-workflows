@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+repo_root="$(pwd -P)"
+export TMPDIR
+TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/feedback-golden-path.XXXXXXXX")"
+round_id=round-a
+
+trap 'rm -rf "$TMPDIR"' EXIT
+
+checked() {
+  if ! "$@" >"$TMPDIR/step.log" 2>&1; then
+    echo "Failed: $*" >&2
+    cat "$TMPDIR/step.log" >&2
+    exit 1
+  fi
+}
+
+prepare_fixture() {
+  mkdir -p "$round_dir"/{notes,inputs,extracted,work,outputs}
+  echo "$round_id" >"$case_dir/current-round.txt"
+  cat >"$case_dir/case.md" <<'CASE'
+Work type: BP
+Academic year: 2025/2026
+Student feedback language: cs
+Reviewer profile: default
+CASE
+  cat >"$round_dir/notes/assignment.md" <<'ASSIGNMENT'
+## Formal Assignment Artifacts
+
+The assignment is reproduced below.
+
+## Formal Assignment Text Or Summary
+
+Measure accuracy on a small example and explain the sample size.
+
+## Private Assignment Notes For Student
+
+None.
+ASSIGNMENT
+  echo 'Při zkoušce bylo osm z deseti odpovědí správně.' >"$round_dir/extracted/thesis.txt"
+  printf 'correct,total\n8,10\n' >"$round_dir/inputs/results.csv"
+  checked scripts/check-supervisor-ready "$case_id" "$round_id"
+  checked scripts/check-feedback-language --config-only "$case_id"
+  checked scripts/review-round-start --profile supervisor_feedback --review-phase non_final "$case_id" "$round_id"
+  checked scripts/prepare-review-round --profile supervisor_feedback "$case_id" "$round_id"
+}
+
+register_evidence() {
+  # A role written as "preset:<role>" registers through the artifact's preset,
+  # without --role, as the quantitative skill's step 7 says.
+  local role=$1 path=$2 finding=$3 role_args
+  shift 3
+  if [[ $role == preset:* ]]; then
+    role=${role#preset:}
+    role_args=()
+  else
+    role_args=(--role "$role")
+  fi
+  checked scripts/register-review-artifact "$case_id" "$round_id" "$path" \
+    "${role_args[@]}" --agent "$role-agent" --feeds "$final" --used-findings "$finding" \
+    --limitation "Synthetic example only." "$@"
+}
+
+write_claims() {
+  cat >"$round_dir/$1" <<JSON
+{
+  "schema_version": "quantitative-claims-v1",
+  "case_id": "$case_id", "round_id": "$round_id",
+  "generated_at": "2026-05-12T00:00:00Z",
+  "producer_type": "agent", "producer_role": "thesis-quantitative-claims-review",
+  "producer_agent": "quantitative_claims-agent", "authorization_note": "Synthetic smoke.",
+  "source_refs": ["inputs/results.csv", "extracted/thesis.txt"],
+  "limitations": ["One sample."],
+  "claims": [{
+    "claim_id": "Q1", "summary": "Eight of ten answers were correct.",
+    "kind": "metric", "status": "plausible", "unit": "ratio",
+    "baseline_status": "missing", "practical_context": "weak",
+    "scale_context": "Correct answers divided by total answers.",
+    "sample_context": "Ten answers.", "practical_magnitude": "Limited to this sample.",
+    "overclaim_risk": "low", "requires_reviewer_verification": false,
+    "reproducibility_refs": ["inputs/results.csv"], "evidence_refs": ["extracted/thesis.txt", "inputs/results.csv"]
+  }]
+}
+JSON
+}
+
+write_draft() {
+  cat >"$round_dir/$draft" <<'EOF'
+# Zpětná vazba k aktuální verzi práce
+
+Datum kontroly: 2026-05-15
+
+## Krátké celkové shrnutí
+
+Při zkoušce bylo osm z deseti odpovědí správně. Uveďte velikost vzorku také u závěru.
+
+## Rozsah kontroly
+
+- Prošli jsme zadání, popis zkoušky a tabulku výsledků pro deset odpovědí.
+- Omezení kontroly vyplývá z velikosti vzorku. Z deseti odpovědí lze posoudit jen výsledek uvedené zkoušky.
+
+## Odhad fáze práce a doporučené zaměření
+
+Před další konzultací zpřesněte popis vyhodnocení.
+
+## Co se od minulé verze posunulo
+
+Jde o první verzi předloženou ke kontrole.
+
+## Co je na práci už dobré
+
+U výsledku uvádíte počet správných odpovědí i celkový počet.
+
+## Nejvyšší priority pro aktuální iteraci
+
+| priorita | kde se to projevuje | co udělat |
+| --- | --- | --- |
+| P1 | zadání | popsat výběr deseti odpovědí |
+
+## Splnění zadání
+
+Měření máte hotové. Zbývá vysvětlit výběr vzorku.
+
+## Připomínky k textu práce
+
+Uveďte, odkud deset odpovědí pochází.
+
+## Soulad textu s kódem
+
+V tomto kole jsme kontrolovali popis měření a tabulku výsledků.
+
+## Co z minulé zpětné vazby zůstává
+
+Toto je první kolo zpětné vazby.
+
+## Doporučený plán dalších úprav
+
+Doplňte popis vzorku a pak podle něj upravte závěr.
+
+## Checklist pro aktuální fázi
+
+- [ ] Uveďte počet hodnocených odpovědí.
+- [ ] Popište výběr vzorku.
+- [ ] Omezte závěr na hodnocený vzorek.
+EOF
+}
+
+write_evidence_and_draft() {
+  local text claims calibration snapshot
+  # The CSV activates the quantitative role before the reviewer writes its JSON.
+  # Calibration, synthesis and final review consume outputs of the preceding waves.
+  python3 - "$round_dir/work/review_role_plan.json" >"$TMPDIR/paths" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as plan:
+    roles = {row["role"]: row for row in json.load(plan)["role_states"]}
+ordered = ("text_assignment", "quantitative_claims", "evidence_calibration",
+           "current_evidence_snapshot", "synthesis", "final_review")
+required = {role for role, row in roles.items() if row["state"] == "required_fresh"}
+assert {"text_assignment", "quantitative_claims"} <= required <= set(ordered), required
+print(*(roles[role]["expected_output"] for role in ordered))
+PY
+  read -r text claims calibration snapshot draft final <"$TMPDIR/paths"
+  # Step 14's mechanical role owns the evidence snapshot.
+  test -s "$round_dir/$snapshot"
+  checked scripts/register-review-artifact "$case_id" "$round_id" "$snapshot" \
+    --role current_evidence_snapshot --agent snapshot-helper --input-ref notes/assignment.md
+
+  write_claims "$claims"
+  checked scripts/check-evaluation-claims "$case_id" "$round_id"
+  register_evidence preset:quantitative_claims "$claims" "Eight correct answers out of ten." \
+    --input-ref inputs/results.csv --check-ref check-evaluation-claims
+
+  echo "The assignment asks for the sample size." >"$round_dir/$text"
+  register_evidence text_assignment "$text" "Report the sample size." --input-ref notes/assignment.md
+  echo "Limit the conclusion to the ten observed answers." >"$round_dir/$calibration"
+  register_evidence evidence_calibration "$calibration" "Limit the conclusion to the sample." --ref "$claims"
+
+  write_draft
+  register_evidence synthesis "$draft" "Explain the sample size and limit the conclusion." \
+    --ref "$text" --ref "$claims" --ref "$calibration"
+}
+
+review_draft() {
+  cp "$round_dir/$draft" "$round_dir/$final"
+  checked scripts/register-review-artifact "$case_id" "$round_id" "$final" \
+    --agent synthesis-agent --role thesis-supervisor-feedback --review-scope sendable_final \
+    --review-basis-path "$draft"
+}
+
+check_final() {
+  checked scripts/check-feedback-language "$case_id" "$round_id"
+  checked scripts/check-feedback-output "$case_id" "$round_id"
+}
+
+approve() {
+  # Step 23/28 order: the final's checks are recorded in the manifest first,
+  # because the approval writer refuses without passed helper-check records.
+  checked scripts/init-review-manifest --run-checks "$case_id" "$round_id"
+  checked scripts/write-review-approval "$case_id" "$round_id" --profile supervisor-feedback \
+    --provider "$provider" --reviewer-agent "$provider-reviewer" "$@"
+}
+
+claude_round() {
+  review_draft
+  check_final
+  # Claude returns these fields; the parent runs the validators and writes the record.
+  approve --verdict approved --blocking-findings-count 0 --review-basis "$draft" \
+    --check check-supervisor-ready --check check-feedback-language --check check-feedback-output \
+    --limitation "Only synthetic evidence was reviewed."
+}
+
+codex_round() {
+  review_draft
+  check_final
+  # The Codex reviewer runs the approval writer itself.
+  approve --verdict approved --blocking-findings-count 0 --review-basis "$draft" \
+    --check check-supervisor-ready --check check-feedback-language --check check-feedback-output \
+    --limitation "Only synthetic evidence was reviewed."
+}
+
+closeout() {
+  closeouts=$((closeouts + 1))
+  scripts/review-round-closeout --profile supervisor_feedback --skip-repo-hygiene \
+    "$case_id" "$round_id" >"$TMPDIR/closeout" 2>&1
+}
+
+check_delivery() {
+  checked scripts/mark-sent "$case_id" "$round_id" --artifact "$final"
+  # Characterization: a closed round's manifest goes stale once mark-sent writes
+  # work/operation_log.jsonl, which the shared briefing hashes as a report
+  # calibration source. plans/feedback_round_provenance_plan.md Slice 4 owns this
+  # and flips the expectation to a pass.
+  local expected='ERROR: work/common_briefing.json: report_calibration_sources item 3: existing file records must include sha256'
+  if scripts/check-review-manifest --require-complete "$case_id" "$round_id" >"$TMPDIR/manifest" 2>&1; then
+    echo "$provider: closed-round manifest passed after mark-sent; flip the Slice 4 expectation" >&2
+    exit 1
+  fi
+  if [[ "$(grep -m1 '^ERROR:' "$TMPDIR/manifest")" != "$expected" ]]; then
+    cat "$TMPDIR/manifest" >&2
+    echo "$provider: unexpected closed-round manifest diagnostic" >&2
+    exit 1
+  fi
+  echo "$provider: closed-round manifest stale after mark-sent (Slice 4)"
+}
+
+run_round() (
+  local provider=$1 case_id="__feedback_golden_${1}_$$"
+  local case_dir="cases/$case_id" round_dir="cases/$case_id/rounds/$round_id"
+  local draft final closeouts=0
+  # Install cleanup only after claiming a fresh case directory.
+  mkdir "$case_dir"
+  trap 'rm -rf "$case_dir"' EXIT
+  prepare_fixture
+  write_evidence_and_draft
+  "${provider}_round"
+
+  # The documented order must close the round on its first closeout run.
+  if ! closeout; then
+    cat "$TMPDIR/closeout" >&2
+    echo "$provider: first closeout failed for a round run in the documented order" >&2
+    exit 1
+  fi
+  test "$closeouts" -eq 1
+  echo "$provider: first closeout passed"
+  check_delivery
+)
+
+run_round claude
+run_round codex

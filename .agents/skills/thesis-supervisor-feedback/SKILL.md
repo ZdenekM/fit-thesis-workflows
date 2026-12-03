@@ -174,16 +174,17 @@ meeting belongs to the same round.
     including the ones `review-round-closeout` makes, re-applies each sidecar
     over the CLI registration of the same artifact, so a sidecar without
     `used_findings` erases the summary the CLI recorded: give a sidecar every
-    field you want kept, or register that artifact through the CLI only. With
+    field you want kept, or register that artifact through the CLI only. Once
+    the final output exists and its checks pass, run
+    `scripts/init-review-manifest --run-checks <case-id> [round-id]` BEFORE
+    the approval: `scripts/write-review-approval` refuses until the manifest
+    records those passed checks for the current final. Then the approval: with
     a Claude reviewer, write
     `work/reviews/supervisor_feedback_review.json` yourself from its handback
     with `scripts/write-review-approval --profile supervisor-feedback
     --provider claude`: the reviewer cannot (`thesis-supervisor-feedback-review`
-    step 28). After the final output and checks exist, run
-    `scripts/init-review-manifest --run-checks <case-id> [round-id]`, record
-    generator/reviewer roles and any unavailable evidence in
-    `work/review_manifest.json`, then run
-    `scripts/check-review-manifest --require-complete <case-id> [round-id]`.
+    step 28). Record generator/reviewer roles and any unavailable evidence
+    through the registrations above, not by editing `work/review_manifest.json`.
     For every internal evidence artifact marked `covered_by_synthesis`, record
     a compact `used_findings` summary and evidence hash. If the final Markdown
     changes after review, the output is draft again: rerun independent review
@@ -191,8 +192,11 @@ meeting belongs to the same round.
     hash-bound `work/review_deltas/*.json` via `scripts/record-review-delta`
     when the change is a bounded operator delta with a typed exception or
     profile-review reopening. Manifest refresh alone is insufficient. Finish
-    optimized rounds with `scripts/review-round-closeout --profile
-    supervisor_feedback <case-id> [round-id]`.
+    with `scripts/review-round-closeout --profile supervisor_feedback
+    <case-id> [round-id]`: it refreshes the manifest after the approval and
+    runs `scripts/check-review-manifest --require-complete` itself, so do not
+    run those two separately before it. `scripts/smoke-feedback-golden-path`
+    runs this order end to end and closes on the first closeout run.
 24. After a successful closeout, when `quarto` is on PATH, render the approved
     feedback with `scripts/render-feedback <case-id> [round-id]` so the operator
     can attach the dated copy it prints as `For the student:`

@@ -1,16 +1,20 @@
 # Feedback Round Provenance Plan
-Status: planned
+Status: in_progress
 Created: 2026-12-03
 
 ## Start Here
 
-State: planned; the intent was reviewed once by Codex and the Slice 1-2 charters once by a Claude
-subagent (both in `## Decision Log`), with class (b) fixes applied. Nothing is implemented.
+State: Slice 1 is implemented (golden-path smoke, approval order in feedback steps 23/28,
+quantitative preset registration) and awaits its review rounds; with that order the first
+closeout passes, so Slice 2 was re-derived to a stub (Decision Log, Slice 1 entry).
 
-Next action: one narrow re-check of the charter-review fixes only (`plans/README.md` stopping
-rule; no re-litigation), then implement Slice 1.
+Next action: finish Slice 1's review rounds and mark it done, then charter Slice 2 or Slice 4
+(the smoke's remaining assertion) per `plans/README.md` `## Charter Tiers And Compaction`.
 
-Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`; its overlap is
+Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the
+superseded Slice 2 charter in `plans/archive/feedback_round_provenance_plan/`.
+
+## Goal`; its overlap is
 settled in `## Decision Log`.
 
 ## Goal
@@ -84,39 +88,32 @@ Out of scope:
 
 ### Slice 1 - Golden-path probe and the approval-order owner
 
-Status: planned
+Status: in_progress
 Proposed commit message: `test(feedback): pin the documented closeout order end to end`
 Why: the cheapest information is a synthetic round run in exactly the order the skills document;
-no existing smoke does that, and the skills and the existing smoke disagree on the approval order.
+no existing smoke did that, and the skills and the existing smoke disagreed on the approval order.
 Expected paths:
-- `scripts/smoke-feedback-golden-path` (new) and `scripts/BUILD` (`shell_sources`; executable bit
-  and final newline per `scripts/check-scripts`)
+- `scripts/smoke-feedback-golden-path` (new, written by a Codex write run, reviewed and adjusted by
+  the parent) and `scripts/BUILD` (`shell_sources`)
 - `.agents/skills/thesis-supervisor-feedback-review/SKILL.md` (step 28)
-- `.agents/skills/thesis-supervisor-feedback/SKILL.md` (step 23, whenever step 28's order changes)
-- `.agents/skills/thesis-quantitative-claims-review/SKILL.md` (step 7, only if the probe
-  reproduces a failure from its `--role` registration)
-- `scripts/smoke-review-round-closeout`
+- `.agents/skills/thesis-supervisor-feedback/SKILL.md` (step 23)
+- `.agents/skills/thesis-quantitative-claims-review/SKILL.md` (step 7; the probe reproduced the
+  failure)
 Tasks:
-- Write a POSIX dev smoke on an anonymized synthetic case, built like the fixture of
-  `scripts/smoke-review-round-closeout`, that runs `review-round-start`, `prepare-review-round`
-  (with its readiness check; the fixture is made ready instead of skipping it), writes each planned
-  role output, registers it as its skill says, writes the synthesis draft, the reviewed final and
-  the approval, then `review-round-closeout`. The only allowed skip is closeout's
-  `--skip-repo-hygiene`. Run it once with a Claude approval (`write-review-approval --provider
-  claude` from a handback) and once with a reviewer-written Codex-style approval.
-- Seed a valid `work/quantitative_claims.json` so the quantitative role activates, validate it with
-  `check-evaluation-claims`, and register it exactly as that skill's step 7 says.
-- After the passing closeout, run `mark-sent` and `check-review-manifest --require-complete`, and
-  assert the closed-round result as owned by Slice 4.
-- Count closeout invocations. Where the first closeout fails for a reason owned by Slice 2, 3 or 4,
-  assert that exact failing gate and name the slice in the assertion message; the owning slice
-  flips the assertion to a first-run pass.
-- Decide whether the pre-approval `init-review-manifest --run-checks` is needed at all, given that
-  closeout re-runs it, and write the one resulting order into steps 23 and 28 and the existing
-  smoke.
-- Record each observed first-closeout failure and its owning slice in `## Progress`.
-Out of scope: any change to manifest, registration or approval semantics (Slices 2-4); GitHub-backed
-rounds (Slice 5).
+- A POSIX dev smoke on two anonymized synthetic cases (Claude handback approval, reviewer-written
+  Codex-style approval) runs readiness, `review-round-start`, `prepare-review-round` with its
+  readiness check, every required role output registered as its skill says (the quantitative
+  claims seeded and validated with `check-evaluation-claims`), the draft, the final and its checks,
+  `init-review-manifest --run-checks`, the approval, and one `review-round-closeout` with only
+  `--skip-repo-hygiene`. It asserts the first closeout passes, then runs `mark-sent` and asserts
+  the closed-round manifest failure owned by Slice 4.
+- Steps 23 and 28 now order `init-review-manifest --run-checks` before the approval (the approval
+  writer refuses otherwise) and leave the post-approval manifest refresh and completeness check to
+  closeout.
+- Quantitative step 7 registers through the preset without `--role`.
+Out of scope: manifest, registration or approval semantics (Slices 2-4, 6); GitHub-backed rounds
+(Slice 5); the same approval-order text in `.agents/skills/thesis-opponent-report-review/SKILL.md`
+(Slice 5).
 Verification:
 - `scripts/smoke-feedback-golden-path`
 - `scripts/smoke-review-round-closeout`
@@ -127,63 +124,16 @@ Verification:
 - `scripts/check-private`
 - `scripts/check-scripts`
 
-### Slice 2 - Registration records what happened, derived where it is known
+### Slice 2 - One role vocabulary in the role skills
 
-Status: planned
-Proposed commit message: `fix(manifest): bind role registrations to the actual writer and evidence`
-Why: the parent forgets registration fields the tooling already knows (classes 2-3), but deriving
-them from the role plan alone would certify work nobody performed (Decision Log F1).
-Expected paths:
-- `src/thesis_review_workflow/review_manifest.py`
-- `src/thesis_review_workflow/cli/init_review_manifest.py`
-- `src/thesis_review_workflow/cli/register_review_artifact.py`
-- `src/thesis_review_workflow/review_pipeline_orchestration.py`
-- `src/thesis_review_workflow/agent_coverage.py`
-- `tests/test_review_manifest_helpers.py`
-- `tests/test_agent_coverage.py`
-- `scripts/smoke-review-manifest`
-- `scripts/smoke-feedback-golden-path`
-- `.agents/skills/thesis-supervisor-feedback/SKILL.md` (step 23)
-- the role skills that register with `--role <role key>` (starting set, not closed:
-  `thesis-quantitative-claims-review`, `thesis-code-consistency`, `thesis-code-quality-review`,
-  `thesis-figure-media-review`, `thesis-github-code-intake`, `thesis-theses-similarity-review`,
-  `thesis-literature-citation-review`; the authority is `rg -- '--role [a-z_]+' .agents/skills`)
-- `docs/agent-scheduling.md`
-Stop condition: if Slice 1's first closeout passes, or fails outside the tasks below, re-derive
-this charter in `## Decision Log` before implementing it.
-Tasks:
-- Take the artifact path from `registration_preset_for_role` and role and skill from
-  `registration_defaults` and the role-plan record, with one role vocabulary, so a role completion
-  registers with the artifact and the actual writer (agent, provider) only.
-- Keep the generator check meaningful: a parent, fallback or limited writer with a derived role
-  still fails required-fresh coverage in `agent_coverage.py`; a test pins it.
-- Bind a `used_findings` selection to the evidence hash at the moment synthesis selects it; a
-  rebuild or sidecar replay on changed evidence bytes fails with the command that re-selects,
-  instead of re-certifying the old summary.
-- Keep evidence the final feedback does not use internal only on an explicit "not used"
-  declaration by synthesis; a required role output that nobody selected or declared unused still
-  fails closeout, as the `not_recorded` placeholder makes it fail today.
-- Preserve provider-written records, reuse decisions and typed limitations over derived fields.
-- Flip the Slice 1 assertions this slice owns; shorten skill step 23 to what the parent still
-  supplies.
-Out of scope: approval basis (Slice 3); closed-round validity (Slice 4).
-Verification:
-- `scripts/smoke-feedback-golden-path`
-- `scripts/smoke-review-manifest`
-- `scripts/smoke-register-review-artifact`
-- `scripts/smoke-review-round-closeout`
-- `scripts/smoke-agent-coverage`
-- `scripts/smoke-supervisor-report`
-- `scripts/smoke-opponent-report`
-- `scripts/smoke-opponent-materials`
-- `scripts/smoke-opponent-closeout`
-- `scripts/smoke-review-approval`
-- `scripts/smoke-theses-similarity-report`
-- `pants test tests/test_review_manifest_helpers.py tests/test_review_round_closeout.py tests/test_agent_coverage.py tests/test_review_pipeline_orchestration.py tests/test_supervisor_report_closeout.py tests/test_artifact_registry.py`
-- `python3 tests/test_plan_contract.py`
-- `git diff --check`
-- `scripts/check-private`
-- `scripts/check-scripts`
+Charter form: stub
+Objective: re-derived after the Slice 1 probe (Decision Log, Slice 1 entry). Six role skills still
+tell the parent to register with `--role <role key>`, which replaced the skill id and failed the
+final wave for the quantitative role; check each against the coverage spec with a code-backed
+variant of `scripts/smoke-feedback-golden-path`, and fix the instructions or the coverage match.
+Boundary: no change to what counts as a required role or an independent review.
+Serves: error class 3 of `## Audit Base`. The superseded full charter is in
+`plans/archive/feedback_round_provenance_plan/superseded-charters-2026-12-03.md`.
 
 ### Slice 3 - Approval basis frozen for the Claude handback
 
@@ -211,14 +161,31 @@ Serves: TODO.md P0 "Keep a closed supervisor round's review manifest valid", Dec
 Charter form: stub
 Objective: re-run the transcript measurement over the consultation rounds after Slices 1-4, add a
 GitHub-backed variant to the golden-path smoke, compare the existing declared early phase before
-proposing any lighter path, and decide the fate of `plans/review_manifest_closeout_repair_plan.md`
-from test evidence.
+proposing any lighter path, fix the same approval-before-manifest order in
+`.agents/skills/thesis-opponent-report-review/SKILL.md` if its approval writer refuses the same way,
+and decide the fate of `plans/review_manifest_closeout_repair_plan.md` from test evidence.
 Boundary: a lighter profile is a proposal for the operator, not part of this slice.
 Serves: the Goal's measurement and Decision Log next step 3.
 
+### Slice 6 - Registration integrity
+
+Charter form: stub
+Objective: a `used_findings` selection stays bound to the evidence bytes it was written for (sidecar
+replay no longer rebinds it), and `init-review-manifest` does not promote unused internal evidence
+to `covered_by_synthesis`; both with tests. No derived authorship.
+Boundary: integrity only; not an overhead change, so it may follow Slices 3-4.
+Serves: Decision Log F1.
+
 ## Progress
 
-- 2026-12-03: Plan created after one Codex adversarial intent round. No implementation started.
+- 2026-12-03: Plan created after one Codex adversarial intent round.
+- 2026-12-03: Slice 1 implemented. First probe run (skill text followed literally): the approval
+  writer refused before the manifest refresh (missing helper-check records), and the first closeout
+  failed at `Final review wave` on `quantitative_claims ... does not record skill
+  thesis-quantitative-claims-review`. After the two skill fixes both providers close on the first
+  closeout; after `mark-sent` the closed-round manifest fails on
+  `work/common_briefing.json: report_calibration_sources item 3: existing file records must
+  include sha256` (Slice 4).
 
 ## Decision Log
 
@@ -251,6 +218,15 @@ Serves: the Goal's measurement and Decision Log next step 3.
   - (b) no probe-to-charter stop condition; Slice 4 ownership unreachable: stop condition added,
     probe extended with `mark-sent` + `check-review-manifest --require-complete`.
   - (c) wrong symbol for approval hashing, step 23 order, allowed skips: fixed in the same commit.
+
+- 2026-12-03, Slice 1 result triggers the Slice 2 stop condition: the documented order closes on
+  the first run once the approval order and the quantitative preset are fixed, so the
+  synthetic path does not reproduce classes 2-3 beyond the `--role` override.
+  (i) What the overhead goal needs: agents that follow one correct order, and the six other
+  `--role <key>` instructions checked. (ii) Deleting derived authorship is cheaper than building it,
+  and F1 showed it is risky. (iii) Cheapest information: a code-backed probe variant.
+  Decision: Slice 2 becomes "one role vocabulary" (stub); the F1 integrity fixes become Slice 6;
+  the old charter is archived verbatim.
 
 ## Final Audit
 
