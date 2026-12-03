@@ -70,7 +70,7 @@ not replace the semantic quantitative review or downstream independent review.
    `scripts/register-review-artifact <case-id> <round-id>
    work/quantitative_claims.json`, including source refs, checks, limitations,
    and downstream synthesis use. The preset records the skill id
-   `thesis-quantitative-claims-review`, which the final review wave requires;
+   `thesis-quantitative-claims-review`, which the agent-coverage check requires;
    `--role quantitative_claims` replaces it with the role key and fails closeout.
 8. If the artifact will be used as standalone final evidence, run an independent
    evidence-calibration review before relying on it. A downstream synthesis

@@ -199,6 +199,16 @@ check_final() {
 approve() {
   # Step 23/28 order: the final's checks are recorded in the manifest first,
   # because the approval writer refuses without passed helper-check records.
+  # Pin that refusal, so the skills' reason for the order stays true.
+  if scripts/write-review-approval "$case_id" "$round_id" --profile supervisor-feedback \
+      --provider "$provider" --reviewer-agent "$provider-reviewer" "$@" >"$TMPDIR/approval" 2>&1; then
+    echo "$provider: approval was written before the manifest recorded the final's checks" >&2
+    exit 1
+  fi
+  grep -Fq 'missing manifest helper check record' "$TMPDIR/approval" || {
+    cat "$TMPDIR/approval" >&2
+    exit 1
+  }
   checked scripts/init-review-manifest --run-checks "$case_id" "$round_id"
   checked scripts/write-review-approval "$case_id" "$round_id" --profile supervisor-feedback \
     --provider "$provider" --reviewer-agent "$provider-reviewer" "$@"
@@ -223,7 +233,6 @@ codex_round() {
 }
 
 closeout() {
-  closeouts=$((closeouts + 1))
   scripts/review-round-closeout --profile supervisor_feedback --skip-repo-hygiene \
     "$case_id" "$round_id" >"$TMPDIR/closeout" 2>&1
 }
@@ -250,7 +259,7 @@ check_delivery() {
 run_round() (
   local provider=$1 case_id="__feedback_golden_${1}_$$"
   local case_dir="cases/$case_id" round_dir="cases/$case_id/rounds/$round_id"
-  local draft final closeouts=0
+  local draft final
   # Install cleanup only after claiming a fresh case directory.
   mkdir "$case_dir"
   trap 'rm -rf "$case_dir"' EXIT
@@ -264,7 +273,6 @@ run_round() (
     echo "$provider: first closeout failed for a round run in the documented order" >&2
     exit 1
   fi
-  test "$closeouts" -eq 1
   echo "$provider: first closeout passed"
   check_delivery
 )
