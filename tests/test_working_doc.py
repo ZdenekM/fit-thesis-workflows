@@ -6,7 +6,6 @@ import zipfile
 from pathlib import Path
 
 import pytest
-
 from thesis_review_workflow.working_doc import (
     WorkingDocError,
     compare_markdown,
@@ -30,11 +29,14 @@ STYLES = f"""<?xml version="1.0" encoding="UTF-8"?>
   <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/></w:style>
 </w:styles>"""
 
-RELS = """<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rImg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>
-  <Relationship Id="rLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.org/paper" TargetMode="External"/>
-</Relationships>"""
+REL_TYPE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+RELS = (
+    '<?xml version="1.0" encoding="UTF-8"?>'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    f'<Relationship Id="rImg" Type="{REL_TYPE}/image" Target="media/image1.png"/>'
+    f'<Relationship Id="rLink" Type="{REL_TYPE}/hyperlink" Target="https://example.org/paper" TargetMode="External"/>'
+    "</Relationships>"
+)
 
 
 def p(text: str, style: str = "", num_level: int | None = None) -> str:
@@ -44,7 +46,7 @@ def p(text: str, style: str = "", num_level: int | None = None) -> str:
         if num_level is not None:
             inner += f'<w:numPr><w:ilvl w:val="{num_level}"/><w:numId w:val="1"/></w:numPr>'
         ppr = f"<w:pPr>{inner}</w:pPr>"
-    return f"<w:p>{ppr}<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r></w:p>"
+    return f'<w:p>{ppr}<w:r><w:t xml:space="preserve">{text}</w:t></w:r></w:p>'
 
 
 def document(body: str) -> str:
@@ -138,13 +140,13 @@ def test_structure_comments_and_images_are_extracted(tmp_path: Path) -> None:
     assert "| Nástroj | Poznámka |" in markdown
     assert "| A\\|B | ok |" in markdown
     assert "{+vloženo+}{-smazáno-}" in markdown
-    assert "![image1.png](doc_media/image1.png)" in markdown
+    assert "![image-01.png](doc_media/image-01.png)" in markdown
     reply = next(comment for comment in doc.comments if comment.comment_id == "1")
     assert reply.parent_id == "0"
     root = next(comment for comment in doc.comments if comment.comment_id == "0")
     assert root.anchor == "Cílem je pomoci uživatelům."
-    assert '- **Vedoucí**, 2026-11-01T10:00:00Z: Upřesněte cíl.' in markdown
-    assert '  - **Student**, 2026-11-01T10:00:00Z: Doplním.' in markdown
+    assert "- **Vedoucí**, 2026-11-01T10:00:00Z: Upřesněte cíl." in markdown
+    assert "  - **Student**, 2026-11-01T10:00:00Z: Doplním." in markdown
 
     written = extract_media(path, doc, tmp_path / "media")
     assert [item.read_bytes() for item in written] == [b"PNG1"]
@@ -155,9 +157,7 @@ def test_a_doctype_is_refused(tmp_path: Path) -> None:
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr(
             "word/document.xml",
-            '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><w:document '
-            + NS
-            + "><w:body/></w:document>",
+            '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><w:document ' + NS + "><w:body/></w:document>",
         )
     with pytest.raises(WorkingDocError, match="DOCTYPE"):
         read_working_doc(path)
@@ -255,7 +255,9 @@ def run(*argv: str) -> int:
 
 def docx_v1(tmp_path: Path) -> Path:
     comments, extended = sample_comments()
-    return build_docx(tmp_path / "BP (Student) (1).docx", sample_body(), comments=comments, extended=extended, image=b"PNG1")
+    return build_docx(
+        tmp_path / "BP (Student) (1).docx", sample_body(), comments=comments, extended=extended, image=b"PNG1"
+    )
 
 
 def docx_v2(tmp_path: Path) -> Path:
@@ -277,7 +279,7 @@ def test_an_import_stores_one_version_identity_and_compares_with_the_previous_ro
 
     assert (round_one / "inputs/working-doc-2026-11-01.docx").is_file()
     assert (round_one / "extracted/working-doc-2026-11-01.md").is_file()
-    assert (round_one / "extracted/working-doc-2026-11-01_media/image1.png").read_bytes() == b"PNG1"
+    assert (round_one / "extracted/working-doc-2026-11-01_media/image-01.png").read_bytes() == b"PNG1"
     changes = (round_two / "extracted/working-doc-2026-11-15.changes.md").read_text(encoding="utf-8")
     assert "rounds/20261101-100000-first/inputs/working-doc-2026-11-01.docx" in changes
     assert "- Pracovní dokument > Návrh (1 lines)" in changes
@@ -342,7 +344,7 @@ def test_a_concurrent_import_is_refused(tmp_path: Path, monkeypatch, capsys) -> 
     (round_two / "work" / import_working_doc.LOCK_NAME).write_text("", encoding="utf-8")
 
     assert run("case-a", str(docx_v1(tmp_path))) == 1
-    assert "Another import-working-doc" in capsys.readouterr().err
+    assert "another import-working-doc is running" in capsys.readouterr().err
     assert not any((round_two / "inputs").iterdir())
 
 
@@ -394,3 +396,131 @@ def test_a_working_document_counts_as_a_fresh_round_material() -> None:
         materials=(RoundMaterialDescriptor("working_document", path="extracted/working-doc-2026-11-15.md"),),
     )
     assert [blocker.code for blocker in misplaced.blockers] == ["invalid_material_descriptor"]
+
+
+def test_reimporting_an_older_version_keeps_the_newest_one_current(tmp_path: Path, monkeypatch) -> None:
+    _root, round_one, round_two = make_case(tmp_path, monkeypatch)
+    assert run("case-a", str(docx_v1(tmp_path)), round_one.name, "--date", "2026-11-01") == 0
+    first, second = docx_v1(tmp_path), docx_v2(tmp_path)
+    second_with_image = build_docx(tmp_path / "v2img.docx", sample_body("Jiný cíl.") + IMAGE_RUN, image=b"PNG9")
+    assert run("case-a", str(first), "--date", "2026-11-15") == 0
+    assert run("case-a", str(second_with_image), "--date", "2026-11-15") == 0
+    report_before = (round_two / "extracted/working-doc-2026-11-15.changes.md").read_text(encoding="utf-8")
+
+    assert run("case-a", str(first), "--date", "2026-11-20") == 0  # same bytes, other day: same id
+
+    assert sorted(p.name for p in (round_two / "inputs").iterdir()) == [
+        "working-doc-2026-11-15-2.docx",
+        "working-doc-2026-11-15.docx",
+    ]
+    assert (round_two / "extracted/working-doc-2026-11-15-2_media").is_dir()
+    assert not (round_two / "extracted/working-doc-2026-11-15_media").exists()
+    assert (round_two / "extracted/working-doc-2026-11-15.changes.md").read_text(encoding="utf-8") == report_before
+    assert "rounds/20261101-100000-first/inputs/working-doc-2026-11-01.docx" in report_before
+    assert second.is_file()
+
+
+def test_an_import_into_an_earlier_round_never_compares_with_a_later_one(tmp_path: Path, monkeypatch) -> None:
+    _root, round_one, round_two = make_case(tmp_path, monkeypatch)
+    assert run("case-a", str(docx_v2(tmp_path)), round_two.name) == 0
+    assert run("case-a", str(docx_v1(tmp_path)), round_one.name) == 0
+
+    report = next((round_one / "extracted").glob("*.changes.md")).read_text(encoding="utf-8")
+    assert "nothing to compare" in report
+
+
+def test_a_lock_left_by_a_dead_process_and_its_staging_are_cleared(tmp_path: Path, monkeypatch) -> None:
+    _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
+    (round_two / "work" / import_working_doc.LOCK_NAME).write_text("999999999\n", encoding="ascii")
+    leftover = round_two / "work" / f"{import_working_doc.STAGING_PREFIX}12345" / "media"
+    leftover.mkdir(parents=True)
+    (leftover / "image-01.png").write_bytes(b"old")
+
+    assert run("case-a", str(docx_v1(tmp_path))) == 0
+    assert not leftover.parent.exists()
+
+
+def test_round_start_refuses_a_working_document_that_was_not_imported(tmp_path: Path, monkeypatch) -> None:
+    from thesis_review_workflow.cli.review_round_start import working_document_errors
+
+    _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
+    assert run("case-a", str(docx_v1(tmp_path)), "--date", "2026-11-15") == 0
+    (round_two / "inputs/loose.docx").write_bytes(b"x")
+
+    def descriptor(path: str) -> RoundMaterialDescriptor:
+        return RoundMaterialDescriptor("working_document", path=path)
+
+    assert working_document_errors(round_two, (descriptor("inputs/working-doc-2026-11-15.docx"),)) == []
+    assert working_document_errors(round_two, (descriptor("inputs/working-doc-2026-12-30.docx"),))
+    assert working_document_errors(round_two, (descriptor("inputs/loose.docx"),))
+
+
+def test_the_reviewer_briefing_lists_the_newest_extract_and_change_report(tmp_path: Path, monkeypatch) -> None:
+    from thesis_review_workflow.review_packets import extracted_text_paths
+
+    _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
+    assert run("case-a", str(docx_v1(tmp_path)), "--date", "2026-11-15") == 0
+    assert run("case-a", str(docx_v2(tmp_path)), "--date", "2026-11-15") == 0
+
+    assert extracted_text_paths(round_two)[:2] == [
+        "extracted/working-doc-2026-11-15-2.md",
+        "extracted/working-doc-2026-11-15-2.changes.md",
+    ]
+
+
+def test_hidden_containers_ranges_outside_paragraphs_and_footnotes_keep_their_text(tmp_path: Path) -> None:
+    mc = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"'
+    math = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+    body = (
+        '<w:commentRangeStart w:id="5"/>'
+        + p("Začátek komentáře")
+        + "<w:tbl><w:tr><w:tc>"
+        + p("buňka")
+        + "</w:tc></w:tr></w:tbl>"
+        + '<w:commentRangeEnd w:id="5"/>'
+        + p("Za komentářem")
+        + f'<w:p><w:r><mc:AlternateContent {mc}><mc:Choice Requires="wps"><w:t>VOLBA</w:t></mc:Choice>'
+        + "<mc:Fallback><w:t>ZÁLOHA</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+        + '<w:p><w:moveTo w:id="1"><w:r><w:t>přesunuto</w:t></w:r></w:moveTo>'
+        + '<w:moveFrom w:id="2"><w:r><w:t>odsud</w:t></w:r></w:moveFrom></w:p>'
+        + "<w:p><w:dir><w:r><w:t>uvnitř dir</w:t></w:r></w:dir></w:p>"
+        + f"<w:p><m:oMath {math}><m:r><m:t>x=1</m:t></m:r></m:oMath></w:p>"
+        + '<w:p><w:r><w:t>Tvrzení</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p>'
+    )
+    footnotes = (
+        f'<?xml version="1.0" encoding="UTF-8"?><w:footnotes {NS}>'
+        '<w:footnote w:type="separator" w:id="0"><w:p><w:r><w:t>---</w:t></w:r></w:p></w:footnote>'
+        '<w:footnote w:id="2"><w:p><w:r><w:t>Zdroj tvrzení.</w:t></w:r></w:p></w:footnote></w:footnotes>'
+    )
+    path = build_docx(tmp_path / "doc.docx", body, comments=comments_xml([("5", "V", "Celé?", "000000C1")]))
+    with zipfile.ZipFile(path, "a") as archive:
+        archive.writestr("word/footnotes.xml", footnotes)
+
+    doc = read_working_doc(path)
+    markdown = render_markdown(doc, source_name="d", sha256="s", media_dir_rel="m")
+
+    assert doc.comments[0].anchor == "Začátek komentáře buňka"
+    assert "Za komentářem" in markdown
+    assert "VOLBA" in markdown and "ZÁLOHA" not in markdown
+    assert "{+přesunuto+}{-odsud-}" in markdown
+    assert "uvnitř dir" in markdown
+    assert "[equation: x=1]" in markdown
+    assert "Tvrzení[^2]" in markdown
+    assert "[^2]: Zdroj tvrzení." in markdown and "---" not in markdown.split("## Footnotes")[1]
+
+
+def test_a_utf16_part_and_a_corrupt_member_are_refused_cleanly(tmp_path: Path) -> None:
+    utf16 = tmp_path / "utf16.docx"
+    with zipfile.ZipFile(utf16, "w") as archive:
+        archive.writestr("word/document.xml", document(p("x")).encode("utf-16"))
+    with pytest.raises(WorkingDocError, match="not UTF-8"):
+        read_working_doc(utf16)
+
+    good = build_docx(tmp_path / "good.docx", p("Text"))
+    data = bytearray(good.read_bytes())
+    marker = data.find(b"word/document.xml") + len("word/document.xml")
+    data[marker + 5] ^= 0xFF  # damage the compressed body of the first member
+    corrupt = tmp_path / "corrupt.docx"
+    corrupt.write_bytes(bytes(data))
+    with pytest.raises(WorkingDocError):
+        read_working_doc(corrupt)

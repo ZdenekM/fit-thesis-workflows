@@ -7,12 +7,14 @@ import json
 import re
 import subprocess
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from thesis_review_workflow.claim_review_basis import CLAIM_REVIEW_BASIS_REL, validate_claim_review_basis_payload
 from thesis_review_workflow.code_workspace import code_workspace_holds_code
 from thesis_review_workflow.commands import repo_command_environment, resolve_repo_command
+from thesis_review_workflow.delivery import round_delivery_summary
 from thesis_review_workflow.evidence_capsules import EVIDENCE_CAPSULES_REL, validate_evidence_capsules_payload
+from thesis_review_workflow.input_provenance import INPUT_PROVENANCE_REL
 from thesis_review_workflow.paths import is_safe_round_relative_path
 from thesis_review_workflow.report_calibration import (
     REPORT_CALIBRATION_BASIS_REL,
@@ -360,12 +362,39 @@ def top_level_paths(round_dir: Path, rel_dir: str, *, limit: int = 12) -> list[s
     return rendered
 
 
+def working_document_refs(round_dir: Path) -> list[str]:
+    """The extract and change report of the round's newest working-document import.
+
+    Newest is the last `working_document` record in the round's input provenance, the order
+    `import-working-doc` appends in.
+    """
+
+    provenance = round_dir / INPUT_PROVENANCE_REL
+    if not provenance.is_file():
+        return []
+    try:
+        payload = json.loads(provenance.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return []
+    items = payload.get("inputs", []) if isinstance(payload, dict) else []
+    stored = [
+        item["stored_ref"]
+        for item in (items if isinstance(items, list) else [])
+        if isinstance(item, dict) and item.get("role") == "working_document" and isinstance(item.get("stored_ref"), str)
+    ]
+    if not stored:
+        return []
+    stem = PurePosixPath(stored[-1]).stem
+    refs = [f"extracted/{stem}.md", f"extracted/{stem}.changes.md"]
+    return [ref for ref in refs if (round_dir / ref).is_file()]
+
+
 def extracted_text_paths(round_dir: Path, *, limit: int = 8) -> list[str]:
     extracted = round_dir / "extracted"
     if not extracted.is_dir():
         return []
     paths = sorted(path for path in extracted.rglob("*.txt") if path.is_file())
-    return [path.relative_to(round_dir).as_posix() for path in paths[:limit]]
+    return working_document_refs(round_dir) + [path.relative_to(round_dir).as_posix() for path in paths[:limit]]
 
 
 def path_list(lines: list[str]) -> str:
@@ -682,7 +711,10 @@ def previous_feedback_index(round_dir: Path, *, limit: int = 8) -> list[str]:
             continue
         feedback = candidate / "outputs" / "feedback_student.md"
         if feedback.is_file():
-            entries.append(f"round `{candidate.name}`: `outputs/feedback_student.md`")
+            entries.append(
+                f"round `{candidate.name}`: `outputs/feedback_student.md` "
+                f"(delivery: {round_delivery_summary(candidate)})"
+            )
         if len(entries) >= limit:
             break
     return entries

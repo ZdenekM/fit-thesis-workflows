@@ -187,7 +187,7 @@ The launchers:
 variadic positional, so an option in the middle of them is rejected. Before or
 after the whole list both work.
 
-`check-supervisor-reading-pass <case-id> [round-id]` is the newest operator tool
+`check-supervisor-reading-pass <case-id> [round-id]` is an operator tool
 and follows the same contract: a wrapper, a CLI module, a
 `WORKFLOW_COMMAND_MODULES` entry, a packaged `pex_binary` and generated
 `.cmd`/`.ps1` launchers. Windows operators run

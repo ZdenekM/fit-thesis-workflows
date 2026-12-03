@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import sys
+import time
 from datetime import UTC, date, datetime
 from pathlib import Path, PurePosixPath
 
@@ -52,6 +53,8 @@ ROLE = "working_document"
 STEM_PREFIX = "working-doc-"
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LOCK_NAME = ".import-working-doc.lock"
+STAGING_PREFIX = ".tmp-import-working-doc-"
+STALE_LOCK_SECONDS = 15 * 60
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -128,17 +131,34 @@ def working_doc_imports(case_dir: Path) -> list[tuple[str, str]]:
 
 
 def version_id(round_dir: Path, snapshot_date: str, sha256: str) -> tuple[str, bool]:
-    """A free `working-doc-<date>[-N]`, or the existing one that holds these exact bytes."""
+    """The round's existing id for these exact bytes, whatever its date, or a free `working-doc-<date>[-N]`."""
 
+    inputs = round_dir / "inputs"
+    for existing in sorted(inputs.glob(f"{STEM_PREFIX}*.docx")) if inputs.is_dir() else []:
+        if existing.is_file() and not existing.is_symlink() and sha256_file(existing) == sha256:
+            return existing.stem, True
     index = 1
     while True:
         stem = f"{STEM_PREFIX}{snapshot_date}" + ("" if index == 1 else f"-{index}")
-        candidate = round_dir / "inputs" / f"{stem}.docx"
+        candidate = inputs / f"{stem}.docx"
         if not candidate.exists() and not candidate.is_symlink():
             return stem, False
-        if candidate.is_file() and not candidate.is_symlink() and sha256_file(candidate) == sha256:
-            return stem, True
         index += 1
+
+
+def previous_import(imports: list[tuple[str, str]], current: tuple[str, str]) -> tuple[str, str] | None:
+    """The import recorded just before `current`, which is either recorded or about to be appended.
+
+    Order is the record order, never the order commands happened to run in: re-running an older
+    version's import must compare it with what came before it, not with a newer version.
+    """
+
+    if current in imports:
+        index = imports.index(current)
+        return imports[index - 1] if index else None
+    round_id = current[0]
+    earlier = [entry for entry in imports if entry[0] <= round_id]
+    return earlier[-1] if earlier else None
 
 
 def resolve_previous(case_dir: Path, explicit: str | None, current: tuple[str, str]) -> Path | None:
@@ -150,11 +170,8 @@ def resolve_previous(case_dir: Path, explicit: str | None, current: tuple[str, s
         if not path.is_file():
             raise ValueError(f"--previous does not exist: {explicit}")
         return path
-    earlier = [entry for entry in working_doc_imports(case_dir) if entry != current]
-    if not earlier:
-        return None
-    round_id, stored_ref = earlier[-1]
-    return case_dir / "rounds" / round_id / stored_ref
+    found = previous_import(working_doc_imports(case_dir), current)
+    return case_dir / "rounds" / found[0] / found[1] if found else None
 
 
 def no_previous_report() -> str:
@@ -187,15 +204,32 @@ def write_provenance(round_dir: Path, case_id: str, round_id: str, records: list
     os.replace(staged, target)
 
 
-def prune_older_media(extracted_dir: Path, keep: str) -> list[str]:
-    """Drop the extracted images of the round's other imports; each docx still holds its own."""
+def prune_older_media(extracted_dir: Path, keep: str) -> tuple[list[str], list[str]]:
+    """Drop the extracted images of the round's other imports; each docx still holds its own.
+
+    Returns (removed, not removable). A file held open by an image viewer on Windows must not fail
+    an import whose record is already written.
+    """
 
     removed: list[str] = []
+    failed: list[str] = []
     for path in sorted(extracted_dir.glob(f"{STEM_PREFIX}*_media")):
-        if path.name != keep and path.is_dir() and not path.is_symlink():
+        if path.name == keep or not path.is_dir() or path.is_symlink():
+            continue
+        try:
             shutil.rmtree(path)
             removed.append(path.name)
-    return removed
+        except OSError:
+            failed.append(path.name)
+    return removed, failed
+
+
+def sweep_stale_staging(work_dir: Path) -> None:
+    """Remove staging left by a killed import; it holds images that would count as media evidence."""
+
+    for path in work_dir.glob(f"{STAGING_PREFIX}*"):
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
 
 
 def run_import(
@@ -210,46 +244,53 @@ def run_import(
     actor: str,
 ) -> list[str]:
     round_dir = case_dir / "rounds" / round_id
-    doc = read_working_doc(source)
-    records = load_records(round_dir)
-    sha256 = sha256_file(source)
-    stem, already_stored = version_id(round_dir, snapshot_date, sha256)
-    stored_ref = f"inputs/{stem}.docx"
-    previous_path = resolve_previous(case_dir, previous, (round_id, stored_ref))
-    previous_doc: WorkingDoc | None = read_working_doc(previous_path) if previous_path else None
-
+    work_dir = round_dir / "work"
     extracted_dir = round_dir / "extracted"
-    stored_path = round_dir / stored_ref
-    extract_path = extracted_dir / f"{stem}.md"
-    media_dir = extracted_dir / f"{stem}_media"
-    changes_path = extracted_dir / f"{stem}.changes.md"
-    staging = round_dir / "work" / f".tmp-import-working-doc-{os.getpid()}"
-    targets = [
-        stored_path,
-        extract_path,
-        media_dir,
-        changes_path,
+    staging = work_dir / f"{STAGING_PREFIX}{os.getpid()}"
+    fixed = [
         staging,
+        extracted_dir,
+        round_dir / "inputs",
         round_dir / INPUT_PROVENANCE_REL,
         round_dir / OPERATION_LOG_REL,
-        round_dir / "work" / LOCK_NAME,
     ]
-    errors = private_root_errors(root, case_dir) + contained_write_errors(case_dir, targets)
+    errors = private_root_errors(root, case_dir) + contained_write_errors(case_dir, fixed)
     if errors:
         raise ValueError("\n".join(errors))
-
+    records = load_records(round_dir)
+    sweep_stale_staging(work_dir)
     staging.mkdir(parents=True)
+    pruned: list[str] = []
+    unpruned: list[str] = []
     try:
-        if not already_stored:
-            staged_docx = staging / "document.docx"
-            shutil.copyfile(source, staged_docx)
-            if sha256_file(staged_docx) != sha256:
-                raise ValueError(f"{source.name} changed while it was being copied; download it again")
+        # Copy first, then hash and parse the copy: a download or sync replacing the source in the
+        # meantime cannot make the extract describe other bytes than the ones stored.
+        staged_docx = staging / "document.docx"
+        shutil.copyfile(source, staged_docx)
+        sha256 = sha256_file(staged_docx)
+        doc = read_working_doc(staged_docx)
+        stem, already_stored = version_id(round_dir, snapshot_date, sha256)
+        stored_ref = f"inputs/{stem}.docx"
+        current = (round_id, stored_ref)
+        previous_path = resolve_previous(case_dir, previous, current)
+        previous_doc: WorkingDoc | None = read_working_doc(previous_path) if previous_path else None
+
+        stored_path = round_dir / stored_ref
+        extract_path = extracted_dir / f"{stem}.md"
+        media_dir = extracted_dir / f"{stem}_media"
+        changes_path = extracted_dir / f"{stem}.changes.md"
+        errors = contained_write_errors(case_dir, [stored_path, extract_path, media_dir, changes_path])
+        if errors:
+            raise ValueError("\n".join(errors))
+        recorded = [record.stored_rel for record in records if record.role == ROLE]
+        newest = stored_ref not in recorded or recorded[-1] == stored_ref
+
         staged_media = staging / "media"
-        extract_media(stored_path if already_stored else staging / "document.docx", doc, staged_media)
-        media_rel = media_dir.name
+        if newest:
+            extract_media(staged_docx, doc, staged_media)
         (staging / "extract.md").write_text(
-            render_markdown(doc, source_name=stored_ref, sha256=sha256, media_dir_rel=media_rel), encoding="utf-8"
+            render_markdown(doc, source_name=stored_ref, sha256=sha256, media_dir_rel=media_dir.name),
+            encoding="utf-8",
         )
         if previous_doc is not None and previous_path is not None:
             previous_ref = previous_path.relative_to(case_dir).as_posix()
@@ -264,14 +305,13 @@ def run_import(
         extracted_dir.mkdir(parents=True, exist_ok=True)
         stored_path.parent.mkdir(parents=True, exist_ok=True)
         if not already_stored:
-            os.replace(staging / "document.docx", stored_path)
+            os.replace(staged_docx, stored_path)
         remove_path(media_dir)
         if staged_media.is_dir():
             os.replace(staged_media, media_dir)
         os.replace(staging / "extract.md", extract_path)
         os.replace(staging / "changes.md", changes_path)
-        pruned = prune_older_media(extracted_dir, media_dir.name)
-        if not any(record.role == ROLE and record.stored_rel == stored_ref for record in records):
+        if stored_ref not in recorded:
             records.append(
                 StoredInput(
                     role=ROLE,
@@ -283,6 +323,8 @@ def run_import(
                 )
             )
             write_provenance(round_dir, case_id, round_id, records, staging)
+        if newest:
+            pruned, unpruned = prune_older_media(extracted_dir, media_dir.name)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -307,14 +349,58 @@ def run_import(
     )
     lines = [
         f"Round: cases/{case_id}/rounds/{round_id}",
-        f"Stored: {stored_ref}" + (" (these exact bytes were already stored; derivatives rebuilt)" if already_stored else ""),
+        f"Stored: {stored_ref}"
+        + (" (these exact bytes were already stored; derivatives rebuilt)" if already_stored else ""),
         f"Extract: {extract_rel} ({len(doc.comments)} comments, {len(doc.media)} images)",
         f"Changes: {changes_rel}" + (f" against {previous_ref}" if previous_ref else " (no previous import)"),
         f"Round material: review-round-start ... --working-doc {stored_ref}",
     ]
+    if not newest:
+        lines.append("Not the round's newest import, so its images stay inside the stored .docx only.")
     if pruned:
         lines.append(f"Removed older extracted images of this round: {', '.join(pruned)}")
+    if unpruned:
+        lines.append(f"Could not remove (close any viewer and rerun): {', '.join(unpruned)}")
     return lines
+
+
+def acquire_lock(lock: Path) -> str:
+    """Create the round's import lock, breaking one whose owner is gone; '' on success."""
+
+    for _attempt in range(2):
+        try:
+            descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            if lock_is_stale(lock):
+                lock.unlink(missing_ok=True)
+                continue
+            return f"another import-working-doc is running in this round ({lock.name}); wait for it"
+        os.write(descriptor, f"{os.getpid()}\n".encode("ascii"))
+        os.close(descriptor)
+        return ""
+    return f"could not take the import lock {lock}"
+
+
+def lock_is_stale(lock: Path) -> bool:
+    """A lock is stale when its process is gone, or, where that cannot be asked safely, when it is old.
+
+    On Windows `os.kill(pid, 0)` terminates the process instead of probing it, so only age decides.
+    """
+
+    try:
+        age = time.time() - lock.stat().st_mtime
+        raw = lock.read_text(encoding="ascii").strip()
+    except OSError:
+        return False
+    if os.name == "posix" and raw.isdigit():
+        try:
+            os.kill(int(raw), 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            return False
+        return False
+    return age > STALE_LOCK_SECONDS
 
 
 def main(argv: list[str]) -> int:
@@ -348,22 +434,16 @@ def main(argv: list[str]) -> int:
         print(f"Not a .docx file: {args.docx}", file=sys.stderr)
         return 1
 
-    errors = private_root_errors(root, case_dir)
+    lock = round_dir / "work" / LOCK_NAME
+    errors = private_root_errors(root, case_dir) + contained_write_errors(case_dir, [lock])
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
-    lock = round_dir / "work" / LOCK_NAME
     lock.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        print(
-            f"Another import-working-doc holds {lock.relative_to(root).as_posix()}; wait for it, or delete the "
-            "lock file if no import is running.",
-            file=sys.stderr,
-        )
+    problem = acquire_lock(lock)
+    if problem:
+        print(problem, file=sys.stderr)
         return 1
-    os.close(descriptor)
     try:
         lines = run_import(
             root=root,

@@ -52,6 +52,7 @@ shell_sources(
         "import-round",
         "import-theses-report",
         "import-working-doc",
+        "mark-sent",
         "init-review-manifest",
         "inventory-submission-bundle",
         "materialize-submission-bundle",
@@ -214,6 +215,7 @@ WORKFLOW_CLI_RUNTIME_DEPS = [
     "src/thesis_review_workflow/cli:import_round",
     "src/thesis_review_workflow/cli:import_theses_report",
     "src/thesis_review_workflow/cli:import_working_doc",
+    "src/thesis_review_workflow/cli:mark_sent",
     "src/thesis_review_workflow/cli:init_review_manifest",
     "src/thesis_review_workflow/cli:inventory_submission_bundle",
     "src/thesis_review_workflow/cli:materialize_submission_bundle",
@@ -743,6 +745,16 @@ pex_binary(
     execution_mode="venv",
     layout="packed",
     output_path="workflow-tools/pex/import-working-doc",
+    tags=["workflow-tool"],
+)
+
+pex_binary(
+    name="mark_sent_tool",
+    entry_point="thesis_review_workflow.cli.mark_sent:console_main",
+    dependencies=WORKFLOW_CLI_RUNTIME_DEPS,
+    execution_mode="venv",
+    layout="packed",
+    output_path="workflow-tools/pex/mark-sent",
     tags=["workflow-tool"],
 )
 

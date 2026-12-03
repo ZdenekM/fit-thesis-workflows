@@ -20,6 +20,8 @@ from thesis_review_workflow.agent_coverage import (
     inferred_role_specs,
     load_json_object,
 )
+from thesis_review_workflow.assignment_bundle import approval_rel
+from thesis_review_workflow.assignment_draft import declared_variants
 from thesis_review_workflow.case_doctor_summary import (
     CODE_SUFFIXES,
     ArchiveInfo,
@@ -45,20 +47,16 @@ from thesis_review_workflow.case_doctor_summary import (
 )
 from thesis_review_workflow.cases import read_current_round, repo_root
 from thesis_review_workflow.commands import command_display, repo_command_environment, resolve_repo_command
+from thesis_review_workflow.delivery import round_delivery_lines
 from thesis_review_workflow.ids import is_valid_id
 from thesis_review_workflow.ids import validate_id as validate_id_core
-from thesis_review_workflow.assignment_bundle import approval_rel
-from thesis_review_workflow.assignment_draft import declared_variants
+from thesis_review_workflow.input_provenance import INPUT_PROVENANCE_REL, validate_input_provenance_payload
 from thesis_review_workflow.metadata import case_kind, read_fields
 from thesis_review_workflow.operation_log import operation_log_summary_lines
 from thesis_review_workflow.paths import rel_repo, rel_round
 from thesis_review_workflow.pdf_extracts import expected_pdf_extract_path
 from thesis_review_workflow.review_materiality import declared_code_source_from_trace
 from thesis_review_workflow.submission_bundle import submission_bundle_visibility_lines
-from thesis_review_workflow.input_provenance import (
-    INPUT_PROVENANCE_REL,
-    validate_input_provenance_payload,
-)
 from thesis_review_workflow.supervisor_reading_pass import (
     SUPERVISOR_READING_PASS_REL,
     SUPERVISOR_READING_PASS_TEMPLATE,
@@ -575,6 +573,23 @@ def report_topic_case(root: Path, case_dir: Path, case_id: str) -> int:
     return 0
 
 
+def delivery_lines(rounds_dir: Path, rounds: list[str]) -> list[str]:
+    """What each round sent to the student, as recorded by render-feedback and mark-sent.
+
+    Informational only: rounds from before `mark-sent` existed have no record, so a missing one
+    is not an issue.
+    """
+
+    lines: list[str] = []
+    for name in rounds:
+        for line in round_delivery_lines(rounds_dir / name):
+            lines.append(f"- {name}: {line}")
+    if not lines:
+        return ["- no final render or delivery record in any round"]
+    lines.append("- Record a send with `scripts/mark-sent <case-id> <round-id>` (or `--withheld REASON`).")
+    return lines
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="scripts/case-doctor",
@@ -892,6 +907,8 @@ def main(argv: list[str]) -> int:
         "Operation Log",
         operation_log_summary_lines(round_dir, case_id=args.case_id, round_id=round_id),
     )
+
+    output_section("Student Delivery", delivery_lines(rounds_dir, rounds))
 
     issue_lines = [f"- {issue.severity}: {issue.message}" for issue in issues]
     output_section(

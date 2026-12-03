@@ -12,8 +12,8 @@ from pathlib import Path, PurePosixPath
 
 from thesis_review_workflow.cases import repo_root
 from thesis_review_workflow.commands import run_step
+from thesis_review_workflow.delivery import round_delivery_summary
 from thesis_review_workflow.ids import validate_id
-from thesis_review_workflow.paths import resolve_caller_path
 from thesis_review_workflow.input_provenance import (
     InputRequest,
     StoredInput,
@@ -22,6 +22,7 @@ from thesis_review_workflow.input_provenance import (
     plan_input_storage,
     write_input_provenance,
 )
+from thesis_review_workflow.paths import resolve_caller_path
 from thesis_review_workflow.round_scaffolding import round_kinds, skipped_for_kind, templates_for_kind
 
 
@@ -222,9 +223,14 @@ def main(argv: list[str]) -> int:
         lines = [
             "# Previous Feedback Index",
             "",
-            "Use these artifacts when preparing iterative supervisor feedback.",
+            "Use these artifacts when preparing iterative supervisor feedback. Delivery is what",
+            "`render-feedback` and `mark-sent` recorded: hold the student only to feedback marked",
+            'sent; for "not recorded" ask the operator; withheld feedback is private context.',
             "",
-            *[f"- {path}" for path in previous_feedback_paths(root, case_dir, round_dir)],
+            *[
+                f"- {path} (delivery: {round_delivery_summary(root / PurePosixPath(path).parent.parent)})"
+                for path in previous_feedback_paths(root, case_dir, round_dir)
+            ],
         ]
         index.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -238,9 +244,7 @@ def main(argv: list[str]) -> int:
     print(f"Round kind: {args.kind or '(unspecified)'}")
     skipped = skipped_for_kind(args.kind)
     if args.kind is None:
-        would_skip = {
-            kind: skipped_for_kind(kind) for kind in round_kinds() if skipped_for_kind(kind)
-        }
+        would_skip = {kind: skipped_for_kind(kind) for kind in round_kinds() if skipped_for_kind(kind)}
         shortest = min(would_skip.values(), key=len, default=())
         if shortest:
             print(

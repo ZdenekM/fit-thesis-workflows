@@ -23,6 +23,7 @@ from thesis_review_workflow.cli.context import (
     validate_id,
 )
 from thesis_review_workflow.commands import Step, run_step
+from thesis_review_workflow.input_provenance import INPUT_PROVENANCE_REL
 from thesis_review_workflow.paths import is_safe_round_relative_path, rel_repo, resolve_caller_path
 from thesis_review_workflow.review_materiality import (
     CODE_SOURCE_CLEARED,
@@ -217,6 +218,37 @@ def material_descriptors_from_args(args: argparse.Namespace) -> tuple[RoundMater
             )
         )
     return tuple(materials)
+
+
+def working_document_errors(round_dir: Path, materials: tuple[RoundMaterialDescriptor, ...]) -> list[str]:
+    """A declared working document must be a file that import-working-doc recorded.
+
+    Nothing later reads the document the way PDF extraction reads a thesis, so a mistyped path
+    would otherwise satisfy `--fresh-materials-expected` with no material at all.
+    """
+
+    declared = [material.path for material in materials if material.kind == "working_document" and material.path]
+    if not declared:
+        return []
+    recorded: set[str] = set()
+    provenance = round_dir / INPUT_PROVENANCE_REL
+    if provenance.is_file():
+        try:
+            payload = json.loads(provenance.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            payload = {}
+        items = payload.get("inputs", []) if isinstance(payload, dict) else []
+        for item in items if isinstance(items, list) else []:
+            if isinstance(item, dict) and item.get("role") == "working_document":
+                recorded.add(str(item.get("stored_ref", "")))
+    errors = []
+    for path in declared:
+        if not (round_dir / path).is_file() or path not in recorded:
+            errors.append(
+                f"--working-doc {path} is not a working document imported into this round; "
+                "run scripts/import-working-doc first"
+            )
+    return errors
 
 
 def safe_trace_refs(refs: tuple[str, ...]) -> tuple[str, ...]:
@@ -544,6 +576,11 @@ def run_round_start(argv: list[str]) -> int:
         max_file_bytes=args.submission_bundle_max_file_bytes,
     )
     materials = material_descriptors_from_args(args)
+    unimported = working_document_errors(round_dir, materials)
+    if unimported:
+        for error in unimported:
+            print(f"ERROR: {error}", file=sys.stderr)
+        return 1
     plan = plan_review_round_start(
         case_id=args.case_id,
         round_id=round_id,

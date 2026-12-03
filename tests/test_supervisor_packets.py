@@ -429,7 +429,10 @@ def test_supervisor_packet_includes_previous_feedback_index(tmp_path: Path) -> N
     )
     briefing = json.loads((round_dir / COMMON_BRIEFING_REL).read_text(encoding="utf-8"))
 
-    assert "round `round-previous`: `outputs/feedback_student.md`" in briefing["previous_feedback_refs"]
+    assert (
+        "round `round-previous`: `outputs/feedback_student.md` (delivery: delivery not recorded)"
+        in briefing["previous_feedback_refs"]
+    )
 
 
 def test_supervisor_packet_generation_does_not_rewrite_stable_content_for_new_timestamp(tmp_path: Path) -> None:

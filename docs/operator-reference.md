@@ -250,6 +250,23 @@ Markdown zůstává zdrojem pravdy a příkaz ho nemění; agent PDF vytvoří p
 - Každé vysázení se zapíše do `work/operation_log.jsonl` s hashem zdroje, hashem
   PDF a verzí Quarta.
 
+Vysázení není odeslání. Když PDF studentovi pošlete, zapište to:
+
+```bash
+scripts/mark-sent <case-id> [round-id] [--date RRRR-MM-DD] [--channel email]
+scripts/mark-sent <case-id> [round-id] --pdf-sha256 <hash>      # když jste po odeslání sázeli znovu
+scripts/mark-sent <case-id> [round-id] --artifact outputs/<soubor.pdf>
+scripts/mark-sent <case-id> [round-id] --withheld "<proč se nic neposílá>"
+```
+
+Bez voleb příkaz označí jediné finální vysázení roundu, které ještě nemá záznam;
+když jich je víc, vypíše jejich hashe a nechá vás vybrat. Záznam jde do
+`work/operation_log.jsonl` a váže se k hashi PDF, takže pozdější přesázení ho
+nepřepíše. `--withheld` zapíše rozhodnutí nic neposílat i bez PDF. `case-doctor`
+v sekci Student Delivery ukazuje stav všech roundů případu a index předchozích
+zpětných vazeb u každé uvádí, zda ji student dostal; rounds z doby před tímto
+příkazem mají stav „not recorded“, tedy neznámý.
+
 ### PDF Úvodního Podkladu
 
 ```bash
@@ -424,7 +441,10 @@ strukturální porovnání s předchozím importem v případu podle nadpisů, k
 obsahu obrázků. Odvozené soubory zůstávají v `extracted/`, kterou zrcadlo lokálního
 RAG nekopíruje. `--previous` jednou pojmenuje verzi uloženou dřív, než příkaz
 existoval. Import se staví bokem a publikuje naráz, takže přerušený běh stačí
-pustit znovu.
+pustit znovu: zámek po skončeném procesu se uvolní sám (na Windows po 15
+minutách) a zbytky přerušeného běhu se uklidí. Opětovný import starší verze ji
+neudělá nejnovější: předchozí i nejnovější verze se určují podle pořadí záznamů,
+ne podle pořadí spuštění.
 
 Pro `review-round-start` je dokument materiál roundu:
 `--working-doc inputs/working-doc-<datum>.docx`.

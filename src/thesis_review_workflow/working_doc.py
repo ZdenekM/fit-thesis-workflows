@@ -17,6 +17,7 @@ import difflib
 import hashlib
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
@@ -27,6 +28,8 @@ A = "http://schemas.openxmlformats.org/drawingml/2006/main"
 W14 = "http://schemas.microsoft.com/office/word/2010/wordml"
 W15 = "http://schemas.microsoft.com/office/word/2012/wordml"
 PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 DC = "http://purl.org/dc/elements/1.1/"
 DCTERMS = "http://purl.org/dc/terms/"
 
@@ -36,6 +39,24 @@ MAX_TOTAL_UNCOMPRESSED_BYTES = 300 * 1024 * 1024
 MAX_XML_PART_BYTES = 64 * 1024 * 1024
 MAX_DIFF_LINES_PER_SECTION = 80
 MAX_DIFF_LINES_TOTAL = 800
+MAX_ANCHOR_CHARS = 400
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg", ".emf", ".wmf"}
+ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, RuntimeError, OSError, EOFError, NotImplementedError)
+# Elements that carry no document text of their own; everything else is searched for text, so
+# an unfamiliar wrapper (w:dir, w:bdo, a future container) cannot silently drop a paragraph.
+NON_TEXT_TAGS = {
+    "rPr",
+    "pPr",
+    "instrText",
+    "fldChar",
+    "proofErr",
+    "bookmarkStart",
+    "bookmarkEnd",
+    "commentReference",
+    "lastRenderedPageBreak",
+    "permStart",
+    "permEnd",
+}
 
 HEADING_STYLE_NAME_RE = re.compile(r"^heading\s*([1-9])$", re.IGNORECASE)
 HEADING_STYLE_ID_RE = re.compile(r"^heading([1-9])$", re.IGNORECASE)
@@ -75,10 +96,7 @@ class MediaItem:
     part_name: str  # e.g. word/media/image1.png
     sha256: str
     size_bytes: int
-
-    @property
-    def file_name(self) -> str:
-        return PurePosixPath(self.part_name).name
+    file_name: str  # image-NN<suffix>: never derived from the archive's own member name
 
 
 @dataclass
@@ -86,6 +104,7 @@ class WorkingDoc:
     blocks: list[Block] = field(default_factory=list)
     comments: list[Comment] = field(default_factory=list)
     media: list[MediaItem] = field(default_factory=list)
+    footnotes: list[tuple[str, str]] = field(default_factory=list)
     title: str = ""
     modified: str = ""
 
@@ -121,14 +140,23 @@ class _Package:
         return name in self._sizes
 
     def read(self, name: str) -> bytes:
-        return self._zip.read(name)
+        try:
+            return self._zip.read(name)
+        except ZIP_READ_ERRORS as exc:
+            raise WorkingDocError(f"part {name} cannot be read: {exc}") from exc
 
     def xml(self, name: str) -> ElementTree.Element | None:
         if name not in self._sizes:
             return None
         if self._sizes[name] > MAX_XML_PART_BYTES:
             raise WorkingDocError(f"part {name} is larger than {MAX_XML_PART_BYTES} bytes")
-        data = self._zip.read(name)
+        data = self.read(name)
+        try:
+            # Every docx producer writes UTF-8; another encoding would also hide a DOCTYPE from
+            # the byte check below.
+            data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise WorkingDocError(f"part {name} is not UTF-8; refusing to parse it") from exc
         if FORBIDDEN_XML_RE.search(data):
             raise WorkingDocError(f"part {name} declares a DOCTYPE or ENTITY; refusing to parse it")
         try:
@@ -220,12 +248,28 @@ class _BodyReader:
                 refs.append(target)
                 if target not in self.media_refs:
                     self.media_refs.append(target)
-        return "".join(f"[image: {PurePosixPath(target).name}]" for target in refs)
+        return "".join(f"[image: {target}]" for target in refs)
 
-    def _runs(self, element: ElementTree.Element, marker: str = "") -> str:
+    def _range_marker(self, element: ElementTree.Element) -> bool:
+        tag = element.tag
+        if tag == _w("commentRangeStart"):
+            self.open_anchors.setdefault(element.get(_w("id"), ""), [])
+            return True
+        if tag == _w("commentRangeEnd"):
+            comment_id = element.get(_w("id"), "")
+            buffer = self.open_anchors.pop(comment_id, None)
+            if buffer is not None:
+                self.anchors[comment_id] = _anchor_text(buffer)
+            return True
+        return False
+
+    def _runs(self, element: ElementTree.Element) -> str:
         out: list[str] = []
         for child in element:
             tag = child.tag
+            local = tag.rsplit("}", 1)[-1]
+            if self._range_marker(child) or (tag.startswith(f"{{{W}}}") and local in NON_TEXT_TAGS):
+                continue
             if tag == _w("r"):
                 piece = self._run(child)
                 if piece:
@@ -239,22 +283,23 @@ class _BodyReader:
                     out.append(f"[{inner}]({target})")
                 else:
                     out.append(inner)
-            elif tag == _w("ins"):
+            elif tag in (_w("ins"), _w("moveTo")):
                 inner = self._runs(child)
                 if inner:
                     out.append(f"{{+{inner}+}}")
-            elif tag == _w("del"):
+            elif tag in (_w("del"), _w("moveFrom")):
                 inner = self._runs(child)
                 if inner:
                     out.append(f"{{-{inner}-}}")
-            elif tag == _w("commentRangeStart"):
-                self.open_anchors.setdefault(child.get(_w("id"), ""), [])
-            elif tag == _w("commentRangeEnd"):
-                comment_id = child.get(_w("id"), "")
-                buffer = self.open_anchors.pop(comment_id, None)
-                if buffer is not None:
-                    self.anchors[comment_id] = _squash("".join(buffer))
-            elif tag in (_w("smartTag"), _w("sdt"), _w("sdtContent"), _w("fldSimple"), _w("customXml")):
+            elif tag in (f"{{{M}}}oMath", f"{{{M}}}oMathPara"):
+                formula = "".join(node.text or "" for node in child.iter(f"{{{M}}}t"))
+                out.append(f"[equation: {formula}]")
+                self._note_text(formula)
+            elif tag == f"{{{MC}}}AlternateContent":
+                chosen = _alternate(child)
+                if chosen is not None:
+                    out.append(self._runs(chosen))
+            else:
                 out.append(self._runs(child))
         return "".join(out)
 
@@ -268,14 +313,24 @@ class _BodyReader:
                 out.append("\t")
             elif tag in (_w("br"), _w("cr")):
                 out.append("\n")
+            elif tag == _w("footnoteReference"):
+                out.append(f"[^{child.get(_w('id'), '')}]")
+            elif tag == f"{{{MC}}}AlternateContent":
+                chosen = _alternate(child)
+                if chosen is not None:
+                    out.append(self._run(chosen))
             elif tag == _w("drawing") or tag.endswith("}pict"):
                 out.append(self._image_ref(child))
+                boxed = _paragraphs_text(child)
+                if boxed:
+                    out.append(f" [text box: {_squash(boxed)}]")
         return "".join(out)
 
     # -- block content --------------------------------------------------------------------
 
     def paragraph(self, paragraph: ElementTree.Element) -> Block | None:
         text = self._runs(paragraph).strip()
+        self._note_text(" ")  # a comment range spanning paragraphs keeps them apart
         p_pr = paragraph.find(_w("pPr"))
         style_id = ""
         list_level = -1
@@ -324,8 +379,15 @@ class _BodyReader:
                 block = self.paragraph(child)
             elif tag == _w("tbl"):
                 block = self.table(child)
+            elif self._range_marker(child):
+                continue
             elif tag in (_w("sdt"), _w("sdtContent"), _w("customXml")):
                 out.extend(self.blocks(child))
+                continue
+            elif tag == f"{{{MC}}}AlternateContent":
+                chosen = _alternate(child)
+                if chosen is not None:
+                    out.extend(self.blocks(chosen))
                 continue
             else:
                 continue
@@ -336,6 +398,21 @@ class _BodyReader:
 
 def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _anchor_text(buffer: list[str]) -> str:
+    text = _squash("".join(buffer))
+    return text if len(text) <= MAX_ANCHOR_CHARS else text[: MAX_ANCHOR_CHARS - 1].rstrip() + "…"
+
+
+def _alternate(element: ElementTree.Element) -> ElementTree.Element | None:
+    """The one branch of `mc:AlternateContent` to read: the first Choice, else the Fallback.
+
+    Reading both would print a text box twice, once per rendering of it.
+    """
+
+    choice = element.find(f"{{{MC}}}Choice")
+    return choice if choice is not None else element.find(f"{{{MC}}}Fallback")
 
 
 def _paragraphs_text(element: ElementTree.Element) -> str:
@@ -360,9 +437,7 @@ def _comments(package: _Package, anchors: dict[str, str]) -> list[Comment]:
             para_id = paragraph.get(f"{{{W14}}}paraId")
             if para_id:
                 para_owner[para_id] = comment_id
-        raw.append(
-            (comment_id, comment.get(_w("author"), ""), comment.get(_w("date"), ""), _paragraphs_text(comment))
-        )
+        raw.append((comment_id, comment.get(_w("author"), ""), comment.get(_w("date"), ""), _paragraphs_text(comment)))
     parents: dict[str, str] = {}
     done: dict[str, bool] = {}
     extended = package.xml("word/commentsExtended.xml")
@@ -413,33 +488,72 @@ def read_working_doc(path: Path) -> WorkingDoc:
         reader = _BodyReader(package)
         blocks = reader.blocks(body)
         for comment_id, buffer in reader.open_anchors.items():
-            reader.anchors.setdefault(comment_id, _squash("".join(buffer)))
+            reader.anchors.setdefault(comment_id, _anchor_text(buffer))
         comments = _comments(package, reader.anchors)
         media: list[MediaItem] = []
+        names: dict[str, str] = {}
         for part_name in reader.media_refs:
             if not package.has(part_name):
                 continue
             data = package.read(part_name)
-            media.append(MediaItem(part_name, sha256_bytes(data), len(data)))
+            suffix = PurePosixPath(part_name).suffix.lower()
+            file_name = f"image-{len(media) + 1:02d}{suffix if suffix in IMAGE_SUFFIXES else '.bin'}"
+            names[part_name] = file_name
+            media.append(MediaItem(part_name, sha256_bytes(data), len(data), file_name))
+        blocks = [
+            Block(
+                block.kind,
+                re.sub(
+                    r"\[image: ([^\]]*)\]",
+                    lambda match: f"[image: {names.get(match.group(1), 'missing')}]",
+                    block.text,
+                ),
+                block.level,
+            )
+            for block in blocks
+        ]
+        footnotes = _footnotes(package)
         title, modified = _core_properties(package)
-        return WorkingDoc(blocks=blocks, comments=comments, media=media, title=title, modified=modified)
+        return WorkingDoc(
+            blocks=blocks, comments=comments, media=media, footnotes=footnotes, title=title, modified=modified
+        )
     finally:
         package.close()
 
 
 def extract_media(path: Path, doc: WorkingDoc, destination: Path) -> list[Path]:
-    """Copy the referenced images out of the docx into `destination`."""
+    """Copy the referenced images out of the docx into `destination`, under their own names."""
 
     written: list[Path] = []
     if not doc.media:
         return written
     destination.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path) as archive:
-        for item in doc.media:
-            target = destination / item.file_name
-            target.write_bytes(archive.read(item.part_name))
-            written.append(target)
+    resolved = destination.resolve()
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for item in doc.media:
+                target = destination / item.file_name
+                if target.resolve().parent != resolved:
+                    raise WorkingDocError(f"image name {item.file_name!r} would leave {destination}")
+                target.write_bytes(archive.read(item.part_name))
+                written.append(target)
+    except ZIP_READ_ERRORS as exc:
+        raise WorkingDocError(f"images of {path.name} cannot be read: {exc}") from exc
     return written
+
+
+def _footnotes(package: _Package) -> list[tuple[str, str]]:
+    root = package.xml("word/footnotes.xml")
+    if root is None:
+        return []
+    notes: list[tuple[str, str]] = []
+    for note in root.findall(_w("footnote")):
+        if note.get(_w("type")) in ("separator", "continuationSeparator", "continuationNotice"):
+            continue
+        text = _squash(_paragraphs_text(note))
+        if text:
+            notes.append((note.get(_w("id"), ""), text))
+    return notes
 
 
 # -- rendering --------------------------------------------------------------------------------
@@ -466,9 +580,11 @@ def comment_lines(comments: list[Comment]) -> list[str]:
     def emit(comment: Comment, depth: int) -> None:
         indent = "  " * depth
         state = " (resolved)" if comment.done else ""
-        lines.append(f"{indent}- **{comment.author or '?'}**, {comment.date or 'no date'}{state}: {_squash(comment.text)}")
+        lines.append(
+            f"{indent}- **{comment.author or '?'}**, {comment.date or 'no date'}{state}: {_squash(comment.text)}"
+        )
         if comment.anchor and depth == 0:
-            lines.append(f"{indent}  - on text: \"{comment.anchor}\"")
+            lines.append(f'{indent}  - on text: "{comment.anchor}"')
         for reply in by_parent.get(comment.comment_id, []):
             emit(reply, depth + 1)
 
@@ -490,13 +606,23 @@ def render_markdown(doc: WorkingDoc, *, source_name: str, sha256: str, media_dir
     if doc.modified:
         lines.append(f"- modified (docx metadata): {doc.modified}")
     lines.append(f"- comments: {len(doc.comments)}, images: {len(doc.media)}")
-    lines += ["", "Headings sit one level lower than in the document. This is a mechanical extract, not an assessment.", "", "## Text", ""]
+    lines += [
+        "",
+        "Headings sit one level lower than in the document. This is a mechanical extract, not an assessment.",
+        "",
+        "## Text",
+        "",
+    ]
     for block in doc.blocks:
         lines.append(_block_markdown(block, media_dir_rel))
         lines.append("")
     lines += ["## Comments", ""]
     lines += comment_lines(doc.comments) or ["(none)"]
     lines.append("")
+    if doc.footnotes:
+        lines += ["## Footnotes", ""]
+        lines += [f"[^{note_id}]: {text}" for note_id, text in doc.footnotes]
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -563,7 +689,8 @@ def compare_markdown(previous: WorkingDoc, current: WorkingDoc, *, previous_ref:
         f"- current version: `{current_ref}`",
         f"- sections: {len(added)} added, {len(removed)} removed, {len(changed)} changed",
         "",
-        "A structural comparison by heading path; what the changes mean is for the reviewing agent to read in the text.",
+        "A structural comparison by heading path; what the changes mean is for the reviewing agent",
+        "to read in the text.",
         "",
         "## Added sections",
         "",
@@ -591,16 +718,23 @@ def compare_markdown(previous: WorkingDoc, current: WorkingDoc, *, previous_ref:
     lines += ["", "## New comments", ""]
     lines += [
         f"- **{c.author or '?'}**, {c.date or 'no date'}{' (reply)' if c.parent_id else ''}: {_squash(c.text)}"
-        + (f" - on text \"{c.anchor}\"" if c.anchor else "")
+        + (f' - on text "{c.anchor}"' if c.anchor else "")
         for c in new_comments
     ] or ["(none)"]
-    lines += ["", "## Comments no longer present", "", "A comment also disappears from the export when someone resolves or deletes it.", ""]
+    lines += [
+        "",
+        "## Comments no longer present",
+        "",
+        "A comment also disappears from the export when someone resolves or deletes it.",
+        "",
+    ]
     lines += [f"- **{c.author or '?'}**: {_squash(c.text)}" for c in gone_comments] or ["(none)"]
     before_media = {item.sha256 for item in previous.media}
     after_media = {item.sha256 for item in current.media}
     lines += ["", "## Images", ""]
     lines.append(
-        f"- added: {len(after_media - before_media)}, removed: {len(before_media - after_media)}, unchanged: {len(after_media & before_media)}"
+        f"- added: {len(after_media - before_media)}, removed: {len(before_media - after_media)}, "
+        f"unchanged: {len(after_media & before_media)}"
     )
     lines += [f"  - added: {item.file_name}" for item in current.media if item.sha256 not in before_media]
     lines.append("")

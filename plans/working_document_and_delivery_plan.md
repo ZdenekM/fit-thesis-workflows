@@ -4,10 +4,11 @@ Created: 2026-12-03
 
 ## Start Here
 
-State: Slice 1 is being implemented; Slices 2 and 3 are planned.
+State: Slice 1 landed (37dd9c5) and its internal review findings are fixed; Slice 2 is implemented.
+Both are committed together and under a second internal round (recheck of the Slice 1 fixes, full
+review of Slice 2).
 
-Next action: finish Slice 1 (`import-working-doc`, the `working_document` round material), run its
-Verification block and an internal review round, then commit.
+Next action: adjudicate that round, then write Slice 3's full charter.
 
 Do not read: the operator transcripts this plan was derived from; the Audit Base carries what
 matters from them.
@@ -70,7 +71,8 @@ Expected paths:
 - `scripts/import-working-doc`, `scripts/BUILD`
 - `src/thesis_review_workflow/review_pipeline_orchestration.py`,
   `src/thesis_review_workflow/cli/review_round_start.py`
-- `tests/test_working_doc.py`, `tests/test_import_working_doc.py`, tests touching round start
+- `src/thesis_review_workflow/review_packets.py` (the newest extract in `extracted_text_refs`)
+- `tests/test_working_doc.py` (extractor, importer and round-start tests in one module)
 - `docs/operator-reference.md`, `docs/workflow-command-surface.md` if it lists commands
 Tasks:
 - Extractor: headings, lists, tables, links, tracked changes, comments with anchors and reply
@@ -83,15 +85,14 @@ Tasks:
 - Round material: kind `working_document` and `review-round-start --working-doc ROUND_REL_PATH`.
 Out of scope: delivery records; connector documentation; role-level invalidation.
 Verification:
-- `pants test tests/test_working_doc.py tests/test_import_working_doc.py`
-- `pants test` on the round-start test module the change touches
+- `pants test tests/test_working_doc.py tests/test_review_pipeline_orchestration.py tests/test_supervisor_packets.py`
 - `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
 - `pants run scripts:omen -- complexity --focus src/thesis_review_workflow/working_doc.py`
 - one read-only extractor run on a real exported docx into a scratch directory
 
 ### Slice 2 - Record what reached the student
 
-Status: planned
+Status: in_progress
 Proposed commit message: Record feedback delivery and show it in case-doctor and the feedback index
 Why: whether a rendered artifact reached the student lives only in the operator's memory, and a
 later round may hold the student to feedback they never received.
@@ -100,7 +101,8 @@ Expected paths:
 - `src/thesis_review_workflow/delivery.py`
 - `src/thesis_review_workflow/cli/case_doctor.py`, `src/thesis_review_workflow/cli/import_round.py`
 - `.agents/skills/thesis-supervisor-feedback/SKILL.md`, `docs/operator-reference.md`
-- `tests/test_delivery.py`
+- `src/thesis_review_workflow/review_packets.py` (delivery state in `previous_feedback_refs`)
+- `tests/test_delivery.py`, `tests/test_supervisor_packets.py`
 Tasks:
 - `mark-sent CASE_ID ROUND_ID [--pdf-sha256 DIGEST | --artifact PATH] [--date] [--channel]` appends
   an operation-log `student-delivery` record bound to a logged render digest; the default applies
@@ -126,6 +128,7 @@ Serves: `## Goal`, the connector half.
 ## Progress
 
 - 2026-12-03 — Plan written after the intent review; Slice 1 started.
+- 2026-12-03 — Slice 1 committed (37dd9c5); internal round found 16 issues, fixed; Slice 2 implemented.
 
 ## Decision Log
 
@@ -138,6 +141,19 @@ Serves: `## Goal`, the connector half.
   `TODO.md` (residual risk: only round-level input hashes notice such a revision).
 - 2026-12-03 — Connectors are a source, not a dependency: Drive export to `.docx` feeds the same
   importer, so one code path handles both the manual download and the connector.
+- 2026-12-03 — Slice 1 internal round (two read-only Opus subagents; artifacts kept locally as
+  review-working-doc-internal-a.md and -b.md). Accepted and fixed, each with a test in
+  `tests/test_working_doc.py`: comment ranges outside paragraphs; text in `mc:AlternateContent`,
+  moves, `w:dir`, equations and footnotes; previous/newest taken from record order (older
+  re-import, import into an earlier round); identical bytes reuse their id across dates; neutral
+  image names with a containment check; non-UTF-8 parts and corrupt members refused cleanly; copy
+  before hash and parse; PID lock broken when its process is gone (age-based on Windows, where
+  `os.kill(pid, 0)` would terminate the process) and stale staging swept; pruning after the record
+  and tolerant of a locked file; `review-round-start --working-doc` refuses an unimported path; the
+  newest extract and change report are listed in the reviewer briefing.
+- 2026-12-03 — Slice 1 fixes and Slice 2 share one commit: both touch
+  `review_packets.py::extracted_text_paths` and `::previous_feedback_index`, and splitting that file
+  by hunk is not possible in this environment.
 
 ## Final Audit
 

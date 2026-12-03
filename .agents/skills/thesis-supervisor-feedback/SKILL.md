@@ -44,7 +44,7 @@ If the user names a specific round, use it. Otherwise read `current-round.txt`; 
 8. State review limits before analysis: what was available, what was static-only, and what was not checked.
 9. If code is present only as an archive in `inputs/`, prepare an inspectable copy under `work/code/` before delegating to read-only reviewers. If the code is available through GitHub repo/PR URLs, `thesis-github-code-intake` runs first among the role agents, after the operator clarification gate, and its `outputs/github_code_intake.md` stays internal evidence; declaring the source and preparing `work/code/` are deterministic and happen here. In an early round with no submitted archive, the round should declare the source with `scripts/review-round-start --profile supervisor_feedback --code-source github <case-id> [round-id]`, or on an already-started round with `scripts/prepare-review-round --code-source github <case-id> [round-id]`; that makes the intake a required next action instead of leaving the round silent about code. Note that a declaration blocks the wave gate and closeout until the intake exists or a typed `github_intake` limitation is accepted.
 10. Inventory all current inputs and work artifacts, but start analysis from compact current evidence: `work/common_briefing.json`, `work/current_evidence_snapshot.json`, materiality decisions, role packets, reusable standalone evidence, `work/context/evidence_capsules.json`, and `work/context/claim_review_basis.json` when present. Open formal assignment notes, thesis PDF text/extracts, LaTeX sources, code, README, configs, experiment notes, screenshots, or human notes only for explicit triggers: changed fingerprints, missing anchors, contradiction, P0/P1 verification, reviewer challenge, unsupported synthesis wording, or role scope that cannot be resolved from current capsule refs. Use LaTeX/Overleaf source zips for text diffs, search, and precise evidence; do not build them by default unless the user explicitly asks or no rendered PDF is available.
-11. Read previous `outputs/feedback_student.md` files listed in `notes/previous-feedback-index.md` and any other earlier round feedback in the case.
+11. Read previous `outputs/feedback_student.md` files listed in `notes/previous-feedback-index.md` and any other earlier round feedback in the case. Each entry carries its recorded delivery (`sent`, `withheld`, or `not recorded`; the same state is in `previous_feedback_refs` of `work/common_briefing.json`). Hold the student only to feedback marked sent. For `not recorded`, which every round before `scripts/mark-sent` existed shows, ask the operator in the clarification batch whether the student received it before saying the student did or did not act on it; withheld feedback is private supervisor context, never a request the student ignored.
 12. Build a short private map:
    - current thesis phase,
    - supervisor deadline context and time remaining,
@@ -161,6 +161,11 @@ If the user names a specific round, use it. Otherwise read `current-round.txt`; 
     operator closes and deletes that file, or reruns. The Markdown stays the sendable artifact while its
     approval is valid. Rendering is not sending: never send the feedback, and never
     treat `--draft` output (`work/feedback_student_preview.pdf`) as sendable.
+    Once the operator says the PDF went out, record it with
+    `scripts/mark-sent <case-id> [round-id] [--date YYYY-MM-DD] [--channel email|discord]`;
+    when they decide not to send this round's feedback, record
+    `scripts/mark-sent <case-id> [round-id] --withheld "<reason>"`. Do not record a send
+    the operator has not confirmed.
 
 ## Free-Text Boundary
 
