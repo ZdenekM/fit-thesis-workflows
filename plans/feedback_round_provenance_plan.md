@@ -110,7 +110,14 @@ Tasks:
 - Steps 23 and 28 now order `init-review-manifest --run-checks` before the approval (the approval
   writer refuses otherwise) and leave the post-approval manifest refresh and completeness check to
   closeout.
-- Quantitative step 7 registers through the preset without `--role`.
+- Quantitative step 7 registers through the preset without `--role` and with `--agent`.
+- Both skills stop telling the parent to run `check-review-wave --wave final` after the approval
+  in a prepared round (it reads the pre-approval manifest and rejects a valid review); closeout runs
+  that wave. A standalone review without trace and role plan keeps the explicit manifest refresh
+  and completeness check. Accepted materiality limitations stay in `workflow_limitations`.
+- The smoke also runs the draft wave, pins the approval writer's refusal before the manifest
+  refresh, asserts the recorded reviewer, provider and basis, and compares the whole post-delivery
+  error set.
 Out of scope: manifest, registration or approval semantics (Slices 2-4, 6); GitHub-backed rounds
 (Slice 5); the same approval-order text in `.agents/skills/thesis-opponent-report-review/SKILL.md`
 (Slice 5).
@@ -227,6 +234,26 @@ Serves: Decision Log F1.
   and F1 showed it is risky. (iii) Cheapest information: a code-backed probe variant.
   Decision: Slice 2 becomes "one role vocabulary" (stub); the F1 integrity fixes become Slice 6;
   the old charter is archived verbatim.
+
+- 2026-12-03, Slice 1 internal round (1 Sonnet subagent; maintainer artifact
+  `.ai/local/review-provenance-slice1-internal.md`): 6 findings; uncatchable counter assertion and
+  missing refusal pin accepted (smoke); standalone Codex review lost the completeness check
+  accepted (step 28); "final review wave" wording accepted (quantitative skill); exact Slice 4 pin
+  kept by design; SIGKILL leak false-positive (same as other smokes). Fixed in 825121f.
+- 2026-12-03, Slice 1 Codex round (`scripts/agent-review --profile slice-review`, gpt-6.2-astra
+  xhigh, on 4155194..825121f; Codex also drafted the smoke, so the independent review is the
+  internal round above). Citations 5/5. All accepted:
+  - F1 high, a standalone review without trace/role plan cannot use closeout, and a separate final
+    wave right after the approval rejects a valid review (reproduced by the parent with the smoke):
+    step 28 split into prepared vs standalone; both skills route the final wave through closeout.
+  - F2 high, accepted materiality limitations live only in manifest `workflow_limitations`
+    (`check_review_manifest.py`): step 23 wording restored for that case.
+  - F3 high, preset registration without `--agent` records `not_recorded` (mutation confirmed):
+    step 7 example names `--agent`.
+  - F4 medium, smoke skipped the draft wave and did not check the recorded provider: added.
+  - F5 medium, smoke compared only the first error: whole set compared, item 3 bound to
+    `work/operation_log.jsonl`.
+  Residual: these fixes get a narrow recheck by a subagent, not a second Codex round.
 
 ## Final Audit
 

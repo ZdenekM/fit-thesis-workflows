@@ -183,8 +183,11 @@ meeting belongs to the same round.
     `work/reviews/supervisor_feedback_review.json` yourself from its handback
     with `scripts/write-review-approval --profile supervisor-feedback
     --provider claude`: the reviewer cannot (`thesis-supervisor-feedback-review`
-    step 28). Record generator/reviewer roles and any unavailable evidence
-    through the registrations above, not by editing `work/review_manifest.json`.
+    step 28). Record generator/reviewer roles and artifact-specific
+    limitations through the registrations above; an accepted materiality
+    limitation with no artifact to register (for example unavailable GitHub
+    intake, step 14) goes under `workflow_limitations` in
+    `work/review_manifest.json` with its scope and acceptance fields.
     For every internal evidence artifact marked `covered_by_synthesis`, record
     a compact `used_findings` summary and evidence hash. If the final Markdown
     changes after review, the output is draft again: rerun independent review
@@ -332,9 +335,12 @@ handling, and parent synthesis. The scheduling limit must not remove required
 role coverage or the independent review pass.
 
 Use `scripts/check-review-wave --workflow supervisor_feedback --wave draft`
-after draft generation and `--wave final` after the review pass when the expected
-files should exist. If the gate contradicts an agent's final message, trust the
-file/checker result and repair the artifact.
+after draft generation. In a prepared round, check the final wave only through
+`scripts/review-round-closeout`, which refreshes the manifest and coverage after
+the approval before it runs that wave; a separate `--wave final` right after the
+approval reads the pre-approval manifest and rejects a valid review. If the gate
+contradicts an agent's final message, trust the file/checker result and repair
+the artifact.
 
 The synthesis step must read each available `## Synthesis Handoff`,
 `work/context/claim_review_basis.json`, and current

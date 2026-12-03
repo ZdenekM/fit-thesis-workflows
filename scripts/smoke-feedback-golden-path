@@ -232,6 +232,27 @@ codex_round() {
     --limitation "Only synthetic evidence was reviewed."
 }
 
+assert_approval() {
+  # The approval must record who reviewed which final against which basis.
+  python3 - "$round_dir/work/reviews/supervisor_feedback_review.json" "$provider" "$final" "$draft" <<'PY'
+import json
+import sys
+
+path, provider, final, draft = sys.argv[1:]
+with open(path, encoding="utf-8") as handle:
+    record = json.load(handle)
+expected = {
+    "reviewer_agent": f"{provider}-reviewer",
+    "reviewer_provider": provider,
+    "reviewed_artifact_path": final,
+    "review_basis_path": draft,
+    "verdict": "approved",
+}
+wrong = {key: record.get(key) for key, value in expected.items() if record.get(key) != value}
+assert not wrong, f"{provider}: approval record differs: {wrong}"
+PY
+}
+
 closeout() {
   scripts/review-round-closeout --profile supervisor_feedback --skip-repo-hygiene \
     "$case_id" "$round_id" >"$TMPDIR/closeout" 2>&1
@@ -248,7 +269,16 @@ check_delivery() {
     echo "$provider: closed-round manifest passed after mark-sent; flip the Slice 4 expectation" >&2
     exit 1
   fi
-  if [[ "$(grep -m1 '^ERROR:' "$TMPDIR/manifest")" != "$expected" ]]; then
+  # Item 3 must be the operation log mark-sent created, and it must be the only error.
+  python3 - "$round_dir/work/common_briefing.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    sources = json.load(handle)["report_calibration_sources"]
+assert sources[2]["path"] == "work/operation_log.jsonl", sources[2]
+PY
+  if [[ "$(grep '^ERROR:' "$TMPDIR/manifest")" != "$expected" ]]; then
     cat "$TMPDIR/manifest" >&2
     echo "$provider: unexpected closed-round manifest diagnostic" >&2
     exit 1
@@ -265,7 +295,9 @@ run_round() (
   trap 'rm -rf "$case_dir"' EXIT
   prepare_fixture
   write_evidence_and_draft
+  checked scripts/check-review-wave --workflow supervisor_feedback --wave draft "$case_id" "$round_id"
   "${provider}_round"
+  assert_approval
 
   # The documented order must close the round on its first closeout run.
   if ! closeout; then
