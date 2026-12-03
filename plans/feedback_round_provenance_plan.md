@@ -4,14 +4,17 @@ Created: 2026-12-03
 
 ## Start Here
 
-State: Slice 1 is implemented (golden-path smoke, approval order in feedback steps 23/28,
-quantitative preset registration) and awaits its review rounds; with that order the first
-closeout passes, so Slice 2 was re-derived to a stub (Decision Log, Slice 1 entry).
+State: Slice 1 done (golden-path smoke; approval and final-wave order in the feedback skills;
+quantitative preset registration), reviewed by an internal round, one Codex round and a narrow
+recheck. Slice 2 was re-derived to a stub after the probe passed (Decision Log).
 
-Next action: finish Slice 1's review rounds and mark it done, then charter Slice 2 or Slice 4
-(the smoke's remaining assertion) per `plans/README.md` `## Charter Tiers And Compaction`.
+Next action: write the full charter for Slice 4 (the smoke's remaining assertion, also TODO.md P0)
+or Slice 2, review it once, then implement; the operator chooses the order.
 
-Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the
+Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the archived
+charters in `plans/archive/feedback_round_provenance_plan/`.
+
+## Goal`, or the
 superseded Slice 2 charter in `plans/archive/feedback_round_provenance_plan/`.
 
 ## Goal`; its overlap is
@@ -88,48 +91,15 @@ Out of scope:
 
 ### Slice 1 - Golden-path probe and the approval-order owner
 
-Status: in_progress
-Proposed commit message: `test(feedback): pin the documented closeout order end to end`
-Why: the cheapest information is a synthetic round run in exactly the order the skills document;
-no existing smoke did that, and the skills and the existing smoke disagreed on the approval order.
-Expected paths:
-- `scripts/smoke-feedback-golden-path` (new, written by a Codex write run, reviewed and adjusted by
-  the parent) and `scripts/BUILD` (`shell_sources`)
-- `.agents/skills/thesis-supervisor-feedback-review/SKILL.md` (step 28)
-- `.agents/skills/thesis-supervisor-feedback/SKILL.md` (step 23)
-- `.agents/skills/thesis-quantitative-claims-review/SKILL.md` (step 7; the probe reproduced the
-  failure)
-Tasks:
-- A POSIX dev smoke on two anonymized synthetic cases (Claude handback approval, reviewer-written
-  Codex-style approval) runs readiness, `review-round-start`, `prepare-review-round` with its
-  readiness check, every required role output registered as its skill says (the quantitative
-  claims seeded and validated with `check-evaluation-claims`), the draft, the final and its checks,
-  `init-review-manifest --run-checks`, the approval, and one `review-round-closeout` with only
-  `--skip-repo-hygiene`. It asserts the first closeout passes, then runs `mark-sent` and asserts
-  the closed-round manifest failure owned by Slice 4.
-- Steps 23 and 28 now order `init-review-manifest --run-checks` before the approval (the approval
-  writer refuses otherwise) and leave the post-approval manifest refresh and completeness check to
-  closeout.
-- Quantitative step 7 registers through the preset without `--role` and with `--agent`.
-- Both skills stop telling the parent to run `check-review-wave --wave final` after the approval
-  in a prepared round (it reads the pre-approval manifest and rejects a valid review); closeout runs
-  that wave. A standalone review without trace and role plan keeps the explicit manifest refresh
-  and completeness check. Accepted materiality limitations stay in `workflow_limitations`.
-- The smoke also runs the draft wave, pins the approval writer's refusal before the manifest
-  refresh, asserts the recorded reviewer, provider and basis, and compares the whole post-delivery
-  error set.
-Out of scope: manifest, registration or approval semantics (Slices 2-4, 6); GitHub-backed rounds
-(Slice 5); the same approval-order text in `.agents/skills/thesis-opponent-report-review/SKILL.md`
-(Slice 5).
-Verification:
-- `scripts/smoke-feedback-golden-path`
-- `scripts/smoke-review-round-closeout`
-- `scripts/smoke-review-approval`
-- `pants test tests/test_review_round_closeout.py tests/test_review_approvals.py`
-- `python3 tests/test_plan_contract.py`
-- `git diff --check`
-- `scripts/check-private`
-- `scripts/check-scripts`
+Charter form: compacted
+Landed: 33b3a9d, 825121f, ccdf058
+`scripts/smoke-feedback-golden-path` runs a supervisor-feedback round in the documented order for a
+Claude handback and a reviewer-written approval and closes on the first closeout; it pins the
+closed-round staleness after `mark-sent` for Slice 4. The feedback skills now refresh the manifest
+before the approval and leave the final wave to closeout; the quantitative skill registers through
+its preset with `--agent`.
+Full charter: `plans/archive/feedback_round_provenance_plan/closed-slices-2026-12-03.md`.
+Decisions: the 2026-12-03 Slice 1 result, internal-round and Codex-round entries of the Decision Log.
 
 ### Slice 2 - One role vocabulary in the role skills
 
