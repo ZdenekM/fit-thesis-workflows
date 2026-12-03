@@ -38,7 +38,7 @@ from thesis_review_workflow.input_provenance import (
     sha256_file,
     validate_input_provenance_payload,
 )
-from thesis_review_workflow.operation_log import OPERATION_LOG_REL, append_operation
+from thesis_review_workflow.operation_log import OPERATION_LOG_REL, append_operation, load_operation_log
 from thesis_review_workflow.paths import resolve_caller_path
 from thesis_review_workflow.working_doc import (
     WorkingDoc,
@@ -161,17 +161,56 @@ def previous_import(imports: list[tuple[str, str]], current: tuple[str, str]) ->
     return earlier[-1] if earlier else None
 
 
+def confined_docx(case_dir: Path, relative: PurePosixPath, label: str) -> Path:
+    """A .docx under some round's `inputs/` of THIS case, after resolving links."""
+
+    parts = relative.parts
+    if (
+        relative.is_absolute()
+        or ".." in parts
+        or relative.suffix.casefold() != ".docx"
+        or len(parts) < 4
+        or parts[0] != "rounds"
+        or parts[2] != "inputs"
+    ):
+        raise ValueError(f"{label} must be rounds/<round>/inputs/<file>.docx in this case: {relative}")
+    path = case_dir / relative
+    try:
+        path.resolve(strict=True).relative_to((case_dir / "rounds" / parts[1] / "inputs").resolve(strict=True))
+    except (OSError, ValueError) as exc:
+        raise ValueError(
+            f"{label} does not resolve to a file inside this case's {parts[1]}/inputs/: {relative}"
+        ) from exc
+    if not path.is_file():
+        raise ValueError(f"{label} does not exist: {relative}")
+    return path
+
+
 def resolve_previous(case_dir: Path, explicit: str | None, current: tuple[str, str]) -> Path | None:
     if explicit:
-        relative = PurePosixPath(explicit.replace("\\", "/"))
-        if relative.is_absolute() or ".." in relative.parts or relative.suffix.casefold() != ".docx":
-            raise ValueError(f"--previous must be a .docx path relative to the case directory: {explicit}")
-        path = case_dir / relative
-        if not path.is_file():
-            raise ValueError(f"--previous does not exist: {explicit}")
-        return path
+        return confined_docx(case_dir, PurePosixPath(explicit.replace("\\", "/")), "--previous")
     found = previous_import(working_doc_imports(case_dir), current)
-    return case_dir / "rounds" / found[0] / found[1] if found else None
+    if not found:
+        return None
+    return confined_docx(case_dir, PurePosixPath("rounds", found[0], found[1]), "the previous import")
+
+
+def recorded_baseline(round_dir: Path, stored_ref: str) -> str:
+    """The baseline an earlier import of these bytes compared with, from the operation log."""
+
+    records, _ = load_operation_log(round_dir)
+    baseline = ""
+    for record in records:
+        artifacts = record.get("artifacts")
+        details = record.get("details")
+        if (
+            record.get("operation") == "import-working-doc"
+            and isinstance(artifacts, list)
+            and stored_ref in artifacts
+            and isinstance(details, dict)
+        ):
+            baseline = str(details.get("previous", ""))
+    return baseline
 
 
 def no_previous_report() -> str:
@@ -181,13 +220,6 @@ def no_previous_report() -> str:
         "A version stored before `import-working-doc` existed can be named with "
         "`--previous rounds/<round>/inputs/<file>.docx`.\n"
     )
-
-
-def remove_path(path: Path) -> None:
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.is_dir():
-        shutil.rmtree(path)
 
 
 def write_provenance(round_dir: Path, case_id: str, round_id: str, records: list[StoredInput], staging: Path) -> None:
@@ -204,16 +236,18 @@ def write_provenance(round_dir: Path, case_id: str, round_id: str, records: list
     os.replace(staged, target)
 
 
-def prune_older_media(extracted_dir: Path, keep: str) -> tuple[list[str], list[str]]:
-    """Drop the extracted images of the round's other imports; each docx still holds its own.
+def prune_older_media(extracted_dir: Path, keep: str, recorded_stems: list[str]) -> tuple[list[str], list[str]]:
+    """Drop the extracted images of the round's other recorded imports; each docx keeps its own.
 
-    Returns (removed, not removable). A file held open by an image viewer on Windows must not fail
-    an import whose record is already written.
+    Only directories of recorded imports are touched: a `working-doc-*_media` folder nothing
+    recorded may hold images no stored docx can restore. Returns (removed, not removable); a file
+    held open by an image viewer on Windows must not fail an import whose record is written.
     """
 
     removed: list[str] = []
     failed: list[str] = []
-    for path in sorted(extracted_dir.glob(f"{STEM_PREFIX}*_media")):
+    for stem in recorded_stems:
+        path = extracted_dir / f"{stem}_media"
         if path.name == keep or not path.is_dir() or path.is_symlink():
             continue
         try:
@@ -225,28 +259,30 @@ def prune_older_media(extracted_dir: Path, keep: str) -> tuple[list[str], list[s
 
 
 def owner_gone(path: Path, pid_text: str) -> bool:
-    """True when the process that owns a lock or staging directory has certainly ended.
+    """True when the process that owns a lock or staging directory has ended.
 
-    POSIX asks the process table. On Windows `os.kill(pid, 0)` terminates the process instead of
-    probing it, so there, and for a recycled or unreadable PID, only age decides: an import takes
-    seconds, so anything older than STALE_LOCK_SECONDS is abandoned.
+    POSIX asks the process table, so a live importer keeps its lock however long it pauses (a
+    suspended laptop). On Windows `os.kill(pid, 0)` terminates the process instead of probing it, so
+    there, and for an unreadable PID, only age decides: an import takes seconds, so a lock older than
+    STALE_LOCK_SECONDS is abandoned. The residual risk is a Windows import suspended for longer.
     """
 
+    if os.name == "posix" and pid_text.isdigit():
+        try:
+            os.kill(int(pid_text), 0)
+        except ProcessLookupError:
+            return True
+        except (OverflowError, ValueError):
+            pass
+        except OSError:
+            return False
+        else:
+            return False
     try:
         age = time.time() - path.stat().st_mtime
     except OSError:
         return False
-    if age > STALE_LOCK_SECONDS:
-        return True
-    if os.name != "posix" or not pid_text.isdigit():
-        return False
-    try:
-        os.kill(int(pid_text), 0)
-    except ProcessLookupError:
-        return True
-    except (PermissionError, OverflowError, ValueError, OSError):
-        return False
-    return False
+    return age > STALE_LOCK_SECONDS
 
 
 def sweep_stale_staging(case_dir: Path) -> None:
@@ -282,6 +318,12 @@ def run_import(
         round_dir / OPERATION_LOG_REL,
     ]
     errors = private_root_errors(root, case_dir) + contained_write_errors(case_dir, fixed)
+    # Inside the case is not enough: an `extracted/` linked to `work/` or `notes/` would put the
+    # student's text where the local RAG mirror copies from.
+    for name in ("extracted", "inputs"):
+        directory = round_dir / name
+        if directory.is_symlink() or (directory.exists() and directory.resolve() != round_dir.resolve() / name):
+            errors.append(f"{name}/ of this round is redirected; refusing to write the working document there")
     if errors:
         raise ValueError("\n".join(errors))
     records = load_records(round_dir)
@@ -299,6 +341,8 @@ def run_import(
         stem, already_stored = version_id(round_dir, snapshot_date, sha256)
         stored_ref = f"inputs/{stem}.docx"
         current = (round_id, stored_ref)
+        if previous is None and already_stored:
+            previous = recorded_baseline(round_dir, stored_ref) or None
         previous_path = resolve_previous(case_dir, previous, current)
         previous_doc: WorkingDoc | None = read_working_doc(previous_path) if previous_path else None
 
@@ -333,7 +377,11 @@ def run_import(
         stored_path.parent.mkdir(parents=True, exist_ok=True)
         if not already_stored:
             os.replace(staged_docx, stored_path)
-        remove_path(media_dir)
+        retired = staging / "retired_media"
+        if media_dir.is_symlink() or media_dir.is_file():
+            media_dir.unlink()
+        elif media_dir.is_dir():
+            os.replace(media_dir, retired)  # one rename out, one rename in: no window without images
         if staged_media.is_dir():
             os.replace(staged_media, media_dir)
         os.replace(staging / "extract.md", extract_path)
@@ -351,7 +399,8 @@ def run_import(
             )
             write_provenance(round_dir, case_id, round_id, records, staging)
         if newest:
-            pruned, unpruned = prune_older_media(extracted_dir, media_dir.name)
+            stems = [PurePosixPath(ref).stem for ref in recorded]
+            pruned, unpruned = prune_older_media(extracted_dir, media_dir.name, stems)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
 
@@ -435,6 +484,16 @@ def acquire_lock(lock: Path) -> str:
     return f"could not take the import lock {lock}; delete it if no import is running"
 
 
+def release_lock(lock: Path) -> None:
+    """Remove the lock only while it is still this process's own."""
+
+    try:
+        if lock.read_text(encoding="ascii", errors="replace").strip() == str(os.getpid()):
+            lock.unlink()
+    except OSError:
+        pass
+
+
 def main(argv: list[str]) -> int:
     args = build_parser().parse_args(argv[1:])
     try:
@@ -491,7 +550,7 @@ def main(argv: list[str]) -> int:
         print(str(exc), file=sys.stderr)
         return 1
     finally:
-        lock.unlink(missing_ok=True)
+        release_lock(lock)
     print("\n".join(lines))
     return 0
 

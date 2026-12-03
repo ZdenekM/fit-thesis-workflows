@@ -221,16 +221,18 @@ def material_descriptors_from_args(args: argparse.Namespace) -> tuple[RoundMater
 
 
 def working_document_errors(round_dir: Path, materials: tuple[RoundMaterialDescriptor, ...]) -> list[str]:
-    """A declared working document must be a file that import-working-doc recorded.
+    """A declared working document must be the round's newest import, unchanged since it.
 
-    Nothing later reads the document the way PDF extraction reads a thesis, so a mistyped path
-    would otherwise satisfy `--fresh-materials-expected` with no material at all.
+    Nothing later reads the document the way PDF extraction reads a thesis, so a mistyped path would
+    otherwise satisfy `--fresh-materials-expected` with no material at all; and the reviewer
+    briefing hands out the newest import's extract, so an older declaration would review one
+    version against another's evidence.
     """
 
     declared = [material.path for material in materials if material.kind == "working_document" and material.path]
     if not declared:
         return []
-    recorded: set[str] = set()
+    recorded: list[tuple[str, str]] = []
     provenance = round_dir / INPUT_PROVENANCE_REL
     if provenance.is_file():
         try:
@@ -240,14 +242,18 @@ def working_document_errors(round_dir: Path, materials: tuple[RoundMaterialDescr
         items = payload.get("inputs", []) if isinstance(payload, dict) else []
         for item in items if isinstance(items, list) else []:
             if isinstance(item, dict) and item.get("role") == "working_document":
-                recorded.add(str(item.get("stored_ref", "")))
+                recorded.append((str(item.get("stored_ref", "")), str(item.get("sha256", ""))))
+    newest_ref, newest_digest = recorded[-1] if recorded else ("", "")
     errors = []
     for path in declared:
-        if not (round_dir / path).is_file() or path not in recorded:
+        stored = round_dir / path
+        if path != newest_ref or not stored.is_file():
             errors.append(
-                f"--working-doc {path} is not a working document imported into this round; "
-                "run scripts/import-working-doc first"
+                f"--working-doc {path} is not this round's newest working-document import "
+                f"({newest_ref or 'none recorded'}); run scripts/import-working-doc first"
             )
+        elif digest_file(stored) != newest_digest:
+            errors.append(f"--working-doc {path} changed after it was imported; import the document again")
     return errors
 
 

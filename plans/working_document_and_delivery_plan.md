@@ -8,8 +8,8 @@ State: Slice 1 landed (37dd9c5) and its internal review findings are fixed; Slic
 Both are committed together and under a second internal round (recheck of the Slice 1 fixes, full
 review of Slice 2).
 
-Next action: commit the second round's fixes with Slice 3, then run the one Codex diff round over
-`4e23f14..HEAD`.
+Next action: a narrow recheck of the Codex-round fixes, then the Final Audit and archiving this
+plan.
 
 Do not read: the operator transcripts this plan was derived from; the Audit Base carries what
 matters from them.
@@ -178,8 +178,20 @@ Verification:
   `case.md` and profile edits too, so not caused by this plan.
 - 2026-12-03 — Slice 3 widened to "optional connectors" (`docs/optional-connectors.md`): the Figma
   connector reads only files the operator may edit (every view-only attempt failed) and is rationed
-  by seat; the browser is the read-only fallback. The edit-access request to students is a
-  supervisor preference, recorded in the private profile, not in tracked briefs.
+  by seat; the browser is the read-only fallback. Any standing request to students belongs in a
+  supervisor's private reviewer profile, never in tracked briefs.
+- 2026-12-03 — Codex diff round on 0a72b6a (`scripts/agent-review --profile final-review`, 21
+  findings, 21/21 citations verified). Accepted and fixed with tests: `extracted/`/`inputs/` must be
+  the round's own directories; working-doc extract names added to `check-private`; baselines confined
+  to this case's `inputs/` after resolving links; round start accepts only the newest unchanged
+  import; pruning only recorded media; POSIX locks probed before age, released only by their owner;
+  media swapped by two renames; a retry keeps its recorded baseline; equations carry a structural
+  digest; merged cells and deleted/inserted rows; resolved/reopened comments; footnotes compared;
+  delivery matched to the current Markdown's source digest with per-digest history; `mark-sent`
+  refuses an unreadable log and names a file only while it holds the sent bytes; the briefing limit
+  counts feedback entries. Corrected rather than accepted: Drive "has no `lastCommentedTime`" (the
+  connector returns it); the wording now limits what that metadata proves. Residual: a Windows
+  import suspended past the lock age can be overtaken.
 
 ## Final Audit
 

@@ -59,6 +59,15 @@ expect_failure_contains \
   "$repo_root/scripts/check-private"
 rm -f "$repo_root/tmp-feedback-smoke/feedback_student_draft.md"
 
+for working_doc_extract in working-doc-2026-12-03.md working-doc-2026-12-03-2.changes.md; do
+  make_untracked_file "tmp-feedback-smoke/$working_doc_extract"
+  expect_failure_contains \
+    "working-document extract $working_doc_extract outside cases fails" \
+    "Potential private generated Markdown artifacts" \
+    "$repo_root/scripts/check-private"
+  rm -f "$repo_root/tmp-feedback-smoke/$working_doc_extract"
+done
+
 make_untracked_file "tmp-feedback-smoke/oponent_podklady_draft.md"
 expect_failure_contains \
   "opponent materials draft outside cases fails" \

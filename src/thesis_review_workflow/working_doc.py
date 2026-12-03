@@ -297,8 +297,11 @@ class _BodyReader:
                 if inner:
                     out.append(f"{{-{inner}-}}")
             elif tag in (f"{{{M}}}oMath", f"{{{M}}}oMathPara"):
+                # The text nodes alone lose the structure (a fraction 1/2 reads "12"), so the
+                # placeholder carries a digest of the whole equation: a changed structure is a change.
                 formula = "".join(node.text or "" for node in child.iter(f"{{{M}}}t"))
-                out.append(f"[equation: {formula}]")
+                identity = hashlib.sha256(ElementTree.tostring(child)).hexdigest()[:10]
+                out.append(f"[equation {identity}, structure not rendered, read it in the .docx: {formula}]")
                 self._note_text(formula)
             elif tag == f"{{{MC}}}AlternateContent":
                 chosen = _alternate(child)
@@ -367,6 +370,13 @@ class _BodyReader:
                     continue
                 parts = [block.text for block in self.blocks(cell) if block.text]
                 cells.append(_squash(" / ".join(parts)).replace("|", "\\|"))
+                # A merged cell spans grid columns; pad them so later values stay under their header.
+                span = cell.find(f"{_w('tcPr')}/{_w('gridSpan')}")
+                raw = span.get(_w("val"), "1") if span is not None else "1"
+                cells.extend([""] * (int(raw) - 1 if raw.isdigit() and int(raw) > 1 else 0))
+            revision = _row_revision(row)
+            if revision and cells:
+                cells[0] = f"{revision}{cells[0]}"
             if any(cells):
                 rows.append(cells)
         if not rows:
@@ -407,6 +417,19 @@ class _BodyReader:
 
 def _squash(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _row_revision(row: ElementTree.Element) -> str:
+    """A marker for a row the document tracks as deleted or inserted."""
+
+    properties = row.find(_w("trPr"))
+    if properties is None:
+        return ""
+    if properties.find(_w("del")) is not None:
+        return "{-deleted row-} "
+    if properties.find(_w("ins")) is not None:
+        return "{+inserted row+} "
+    return ""
 
 
 def _anchor_text(buffer: list[str]) -> str:
@@ -677,6 +700,8 @@ def sections(doc: WorkingDoc) -> dict[str, list[str]]:
         result[key].extend(stable(line) for line in _block_markdown(block, "").splitlines())
     if not result["(before the first heading)"]:
         del result["(before the first heading)"]
+    if doc.footnotes:
+        result["(footnotes)"] = [f"[^{note_id}]: {text}" for note_id, text in doc.footnotes]
     return result
 
 
@@ -743,6 +768,16 @@ def compare_markdown(previous: WorkingDoc, current: WorkingDoc, *, previous_ref:
         "",
     ]
     lines += [f"- **{c.author or '?'}**: {_squash(c.text)}" for c in gone_comments] or ["(none)"]
+    earlier_state = {_comment_key(comment): comment.done for comment in previous.comments}
+    flipped = [
+        comment
+        for comment in current.comments
+        if _comment_key(comment) in earlier_state and earlier_state[_comment_key(comment)] != comment.done
+    ]
+    lines += ["", "## Comments resolved or reopened", ""]
+    lines += [
+        f"- {'resolved' if c.done else 'reopened'}: **{c.author or '?'}**: {_squash(c.text)}" for c in flipped
+    ] or ["(none)"]
     before_media = {item.sha256 for item in previous.media}
     after_media = {item.sha256 for item in current.media}
     lines += ["", "## Images", ""]

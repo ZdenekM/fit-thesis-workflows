@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import time
 import zipfile
 from pathlib import Path
 
@@ -429,6 +431,7 @@ def test_an_import_into_an_earlier_round_never_compares_with_a_later_one(tmp_pat
     assert "nothing to compare" in report
 
 
+@pytest.mark.skipif(os.name != "posix", reason="only POSIX can probe a PID without touching the process")
 def test_a_lock_left_by_a_dead_process_and_its_staging_are_cleared(tmp_path: Path, monkeypatch) -> None:
     _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
     (round_two / "work" / import_working_doc.LOCK_NAME).write_text("999999999\n", encoding="ascii")
@@ -438,6 +441,17 @@ def test_a_lock_left_by_a_dead_process_and_its_staging_are_cleared(tmp_path: Pat
 
     assert run("case-a", str(docx_v1(tmp_path))) == 0
     assert not leftover.parent.exists()
+
+
+def test_an_old_lock_whose_owner_cannot_be_asked_is_broken_on_every_platform(tmp_path: Path, monkeypatch) -> None:
+    _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
+    lock = round_two / "work" / import_working_doc.LOCK_NAME
+    lock.write_text("unknown\n", encoding="ascii")
+    old = time.time() - import_working_doc.STALE_LOCK_SECONDS - 60
+    os.utime(lock, (old, old))
+
+    assert run("case-a", str(docx_v1(tmp_path))) == 0
+    assert not lock.exists()
 
 
 def test_round_start_refuses_a_working_document_that_was_not_imported(tmp_path: Path, monkeypatch) -> None:
@@ -453,6 +467,12 @@ def test_round_start_refuses_a_working_document_that_was_not_imported(tmp_path: 
     assert working_document_errors(round_two, (descriptor("inputs/working-doc-2026-11-15.docx"),)) == []
     assert working_document_errors(round_two, (descriptor("inputs/working-doc-2026-12-30.docx"),))
     assert working_document_errors(round_two, (descriptor("inputs/loose.docx"),))
+    assert run("case-a", str(docx_v2(tmp_path)), "--date", "2026-11-15") == 0
+    older = working_document_errors(round_two, (descriptor("inputs/working-doc-2026-11-15.docx"),))
+    assert older and "newest" in older[0]
+    (round_two / "inputs/working-doc-2026-11-15-2.docx").write_bytes(b"changed")
+    changed = working_document_errors(round_two, (descriptor("inputs/working-doc-2026-11-15-2.docx"),))
+    assert changed and "changed after it was imported" in changed[0]
 
 
 def test_the_reviewer_briefing_lists_the_newest_extract_and_change_report(tmp_path: Path, monkeypatch) -> None:
@@ -504,7 +524,7 @@ def test_hidden_containers_ranges_outside_paragraphs_and_footnotes_keep_their_te
     assert "VOLBA" in markdown and "ZÁLOHA" not in markdown
     assert "{+přesunuto+}{-odsud-}" in markdown
     assert "uvnitř dir" in markdown
-    assert "[equation: x=1]" in markdown
+    assert "structure not rendered, read it in the .docx: x=1]" in markdown
     assert "Tvrzení[^2]" in markdown
     assert "[^2]: Zdroj tvrzení." in markdown and "---" not in markdown.split("## Footnotes")[1]
 
@@ -550,3 +570,88 @@ def test_recheck_regressions_stay_fixed(tmp_path: Path, monkeypatch) -> None:
     _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
     (round_two / "work" / import_working_doc.LOCK_NAME).write_text("9" * 40 + "\n", encoding="ascii")
     assert run("case-a", str(docx_v1(tmp_path))) == 1  # an absurd PID is not proof the owner is gone
+
+
+def test_codex_round_importer_boundaries(tmp_path: Path, monkeypatch) -> None:
+    root, round_one, round_two = make_case(tmp_path, monkeypatch)
+    legacy = round_one / "inputs" / "BP-Student.docx"
+    legacy.write_bytes(docx_v1(tmp_path).read_bytes())
+    unrecorded_media = round_two / "extracted" / "working-doc-legacy_media"
+    unrecorded_media.mkdir(parents=True)
+    (unrecorded_media / "only-copy.png").write_bytes(b"keep")
+
+    assert run("case-a", str(docx_v2(tmp_path)), "--previous", f"rounds/{round_one.name}/inputs/BP-Student.docx") == 0
+    assert run("case-a", str(docx_v2(tmp_path))) == 0  # a retry keeps the one-time legacy baseline
+    report = next((round_two / "extracted").glob("*.changes.md")).read_text(encoding="utf-8")
+    assert f"rounds/{round_one.name}/inputs/BP-Student.docx" in report
+    assert (unrecorded_media / "only-copy.png").is_file()  # nothing recorded owns it, so it stays
+
+    other_case = root / "cases" / "case-b" / "rounds" / "r" / "inputs"
+    other_case.mkdir(parents=True)
+    (other_case / "theirs.docx").write_bytes(docx_v1(tmp_path).read_bytes())
+    (round_one / "inputs" / "link.docx").symlink_to(other_case / "theirs.docx")
+    assert run("case-a", str(docx_v1(tmp_path)), "--previous", f"rounds/{round_one.name}/inputs/link.docx") == 1
+
+
+def test_an_extracted_dir_redirected_inside_the_case_is_refused(tmp_path: Path, monkeypatch) -> None:
+    _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
+    extracted = round_two / "extracted"
+    extracted.rmdir()
+    extracted.symlink_to(round_two / "work", target_is_directory=True)
+
+    assert run("case-a", str(docx_v1(tmp_path))) == 1
+    assert not any(path.name.startswith("working-doc") for path in (round_two / "work").iterdir())
+
+
+def test_codex_round_parser_cases(tmp_path: Path) -> None:
+    math = 'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+    fraction = (
+        f"<w:p><m:oMath {math}><m:f><m:num><m:r><m:t>1</m:t></m:r></m:num>"
+        "<m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></w:p>"
+    )
+    integer = f"<w:p><m:oMath {math}><m:r><m:t>12</m:t></m:r></m:oMath></w:p>"
+    merged = (
+        "<w:tbl><w:tr><w:tc>"
+        + p("ID")
+        + "</w:tc><w:tc>"
+        + p("Initial")
+        + "</w:tc><w:tc>"
+        + p("Final")
+        + "</w:tc></w:tr>"
+        '<w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' + p("A") + "</w:tc><w:tc>" + p("0.9") + "</w:tc></w:tr>"
+        '<w:tr><w:trPr><w:del w:id="3" w:author="s"/></w:trPr><w:tc>' + p("old") + "</w:tc></w:tr></w:tbl>"
+    )
+    first = read_working_doc(build_docx(tmp_path / "a.docx", p("Oddíl", "Heading2") + fraction + merged))
+    second = read_working_doc(build_docx(tmp_path / "b.docx", p("Oddíl", "Heading2") + integer + merged))
+    markdown = render_markdown(first, source_name="a", sha256="s", media_dir_rel="m")
+
+    assert "| A |  | 0.9 |" in markdown
+    assert "{-deleted row-} old" in markdown
+    assert "1 changed" in compare_markdown(first, second, previous_ref="a", current_ref="b")
+
+    open_comment = comments_xml([("0", "V", "Doplňte", "000000E1")])
+    with_note = build_docx(
+        tmp_path / "c.docx", p("Text"), comments=open_comment, extended=comments_extended([("000000E1", "")])
+    )
+    resolved = build_docx(
+        tmp_path / "d.docx",
+        p("Text"),
+        comments=open_comment,
+        extended=comments_extended([("000000E1", "")]).replace('w15:done="0"', 'w15:done="1"'),
+    )
+    report = compare_markdown(
+        read_working_doc(with_note), read_working_doc(resolved), previous_ref="c", current_ref="d"
+    )
+    assert "- resolved: **V**: Doplňte" in report
+
+    footnotes = (
+        f'<?xml version="1.0" encoding="UTF-8"?><w:footnotes {NS}>'
+        '<w:footnote w:id="2"><w:p><w:r><w:t>Zdroj A</w:t></w:r></w:p></w:footnote></w:footnotes>'
+    )
+    docs = []
+    for name, note in (("e.docx", footnotes), ("f.docx", footnotes.replace("Zdroj A", "Zdroj B"))):
+        path = build_docx(tmp_path / name, p("Tvrzení"))
+        with zipfile.ZipFile(path, "a") as archive:
+            archive.writestr("word/footnotes.xml", note)
+        docs.append(read_working_doc(path))
+    assert "(footnotes)" in compare_markdown(docs[0], docs[1], previous_ref="e", current_ref="f")

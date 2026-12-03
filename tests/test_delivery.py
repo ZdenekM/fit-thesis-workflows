@@ -27,8 +27,11 @@ def make_round(tmp_path: Path, monkeypatch, name: str = "20261103-090000-konzult
 
 
 def render(round_dir: Path, content: bytes, *, draft: bool = False) -> str:
-    pdf = round_dir / "outputs" / "feedback_student.pdf"
-    dated = round_dir / "outputs" / "2026-11-03_Novak_BP_zpetna-vazba.pdf"
+    # A draft render goes to work/, as render-feedback --draft does; only final renders touch outputs/.
+    pdf = round_dir / ("work/feedback_student_preview.pdf" if draft else "outputs/feedback_student.pdf")
+    dated = round_dir / (
+        "work/feedback_student_preview.pdf" if draft else "outputs/2026-11-03_Novak_BP_zpetna-vazba.pdf"
+    )
     pdf.write_bytes(content)
     dated.write_bytes(content)
     digest = hashlib.sha256(content).hexdigest()
@@ -180,7 +183,7 @@ def test_a_send_outweighs_a_later_withheld_and_names_an_older_source(tmp_path: P
     assert round_delivery_summary(round_dir) == "sent 2026-11-03"
 
     feedback.write_text("# v2\n", encoding="utf-8")
-    assert round_delivery_summary(round_dir).endswith("an earlier version than the current outputs/feedback_student.md")
+    assert round_delivery_summary(round_dir).startswith("an earlier version sent 2026-11-03")
 
 
 def test_malformed_records_and_an_unreadable_log_are_not_sends(tmp_path: Path, monkeypatch) -> None:
@@ -216,3 +219,22 @@ def test_the_reviewer_briefing_lists_only_earlier_rounds(tmp_path: Path, monkeyp
 
     assert previous_feedback_index(first) == []
     assert [ref.split("`")[1] for ref in previous_feedback_index(later)] == ["20261020-090000-first"]
+
+
+def test_codex_round_delivery_cases(tmp_path: Path, monkeypatch, capsys) -> None:
+    _root, round_dir = make_round(tmp_path, monkeypatch)
+    feedback = round_dir / "outputs" / "feedback_student.md"
+    feedback.write_text("# A\n", encoding="utf-8")
+    first = render(round_dir, b"A")
+    assert run("case-a", "--pdf-sha256", first[:12], "--withheld", "draft for myself", "--date", "2026-11-03") == 0
+    feedback.write_text("# B\n", encoding="utf-8")
+    render(round_dir, b"B")
+    # Withholding A says nothing about B.
+    assert round_delivery_summary(round_dir) == "rendered, delivery not recorded"
+    assert run("case-a", "--date", "2026-11-03") == 0
+    assert round_delivery_summary(round_dir) == "sent 2026-11-03"
+    assert any("withheld 2026-11-03: draft for myself" in line for line in round_delivery_lines(round_dir))
+
+    (round_dir / "work" / "operation_log.jsonl").write_bytes(b"\xff\xfe")
+    assert run("case-a", "--withheld", "x") == 1
+    assert "repair work/operation_log.jsonl first" in capsys.readouterr().err

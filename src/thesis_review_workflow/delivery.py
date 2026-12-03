@@ -111,53 +111,64 @@ def undelivered_renders(round_dir: Path) -> list[FinalRender]:
 
 
 def round_delivery_summary(round_dir: Path) -> str:
-    """One phrase for indexes: what the student received from this round, as far as it is recorded.
+    """One phrase for indexes: what the student received of this round's current feedback.
 
-    Any send outweighs a withheld decision (the student has what was sent), and the latest send by
-    its date counts. When the sent render came from other Markdown than the current
-    `outputs/feedback_student.md`, the phrase says so: the student must not be held to text they
-    never received.
+    Decisions are matched to the current `outputs/feedback_student.md` through the logged render's
+    source digest; log order breaks ties. A send of the current version wins; a send of an earlier
+    version says so, because the student must not be held to text they never received; a withheld
+    decision counts only for the current version or for the round as a whole.
     """
 
-    records = delivery_records(round_dir)
-    sent = [record for record in records if record.status == "sent"]
-    if sent:
-        latest = max(sent, key=lambda record: record.on)
-        phrase = f"sent {latest.on}" + (f" ({latest.channel})" if latest.channel else "")
-        sources = {render.pdf_sha256: render.source_sha256 for render in final_renders(round_dir)}
-        source = sources.get(latest.sha256, "")
-        feedback = round_dir / FEEDBACK_REL
-        if not source:
-            phrase += "; the sent file is not tied to outputs/feedback_student.md"
-        elif feedback.is_file() and sha256_file(feedback) != source:
-            phrase += "; an earlier version than the current outputs/feedback_student.md"
-        return phrase
-    if records:
-        latest = max(records, key=lambda record: record.on)
-        return f"withheld {latest.on}" + (f": {latest.reason}" if latest.reason else "")
+    feedback = round_dir / FEEDBACK_REL
+    current = sha256_file(feedback) if feedback.is_file() else ""
+    sources = {render.pdf_sha256: render.source_sha256 for render in final_renders(round_dir)}
+    current_sent = earlier_sent = unbound_sent = withheld = None
+    for record in delivery_records(round_dir):
+        source = sources.get(record.sha256, "") if record.sha256 else ""
+        if record.status == "sent":
+            if not source:
+                unbound_sent = record
+            elif not current or source == current:
+                current_sent = record
+            else:
+                earlier_sent = record
+        elif not record.sha256 or not current or source == current:
+            withheld = record
+    if current_sent:
+        return f"sent {current_sent.on}" + (f" ({current_sent.channel})" if current_sent.channel else "")
+    if earlier_sent:
+        return (
+            f"an earlier version sent {earlier_sent.on}; the current outputs/feedback_student.md is not "
+            "recorded as sent"
+        )
+    if unbound_sent:
+        return f"sent {unbound_sent.on}; the sent file is not tied to outputs/feedback_student.md"
+    if withheld:
+        return f"withheld {withheld.on}" + (f": {withheld.reason}" if withheld.reason else "")
     if final_renders(round_dir):
         return "rendered, delivery not recorded"
     return "delivery not recorded"
 
 
 def round_delivery_lines(round_dir: Path) -> list[str]:
-    """Every final render and delivery decision of one round, for case-doctor."""
+    """Every final render with its full decision history, and decisions tied to no render."""
 
     lines: list[str] = []
     records = delivery_records(round_dir)
-    by_digest = {record.sha256: record for record in records if record.sha256}
-    for render in {render.pdf_sha256: render for render in final_renders(round_dir)}.values():
-        record = by_digest.get(render.pdf_sha256)
+    renders = {render.pdf_sha256: render for render in final_renders(round_dir)}
+    for digest, render in renders.items():
         name = render.artifacts[-1] if render.artifacts else "(pdf)"
-        state = (
-            f"{record.status} {record.on}" + (f" ({record.channel})" if record.channel else "")
-            if record
-            else "NOT RECORDED as sent or withheld"
-        )
-        lines.append(f"{name} sha256 {render.pdf_sha256[:12]} rendered {render.recorded_at}: {state}")
-    rendered = {render.pdf_sha256 for render in final_renders(round_dir)}
+        history = [
+            f"{record.status} {record.on}"
+            + (f" ({record.channel})" if record.channel else "")
+            + (f": {record.reason}" if record.reason else "")
+            for record in records
+            if record.sha256 == digest
+        ]
+        state = "; then ".join(history) if history else "NOT RECORDED as sent or withheld"
+        lines.append(f"{name} sha256 {digest[:12]} rendered {render.recorded_at}: {state}")
     for record in records:
-        if record.sha256 and record.sha256 in rendered:
+        if record.sha256 and record.sha256 in renders:
             continue
         what = ", ".join(record.artifacts) or "no artifact"
         detail = f": {record.reason}" if record.reason else ""

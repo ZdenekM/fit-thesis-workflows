@@ -709,7 +709,9 @@ def previous_feedback_index(round_dir: Path, *, limit: int = 8) -> list[str]:
     entries: list[str] = []
     # Only earlier rounds, the most recent first: a later round's feedback is not feedback the
     # student had before this one. Order is the documented lexical round order.
-    for name in previous_round_ids(case_dir, current_round)[:limit]:
+    for name in previous_round_ids(case_dir, current_round):
+        if len(entries) >= limit:
+            break
         candidate = rounds_dir / name
         feedback = candidate / "outputs" / "feedback_student.md"
         if feedback.is_file():

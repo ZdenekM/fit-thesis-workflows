@@ -48,6 +48,8 @@ PRIVATE_MARKDOWN_RE = re.compile(
     r"oponent_podklady|oponent_podklady_draft|"
     r"oponent_podklady_revidovane|oponent_posudek_draft|theses_similarity_review)\.md$"
     r"|(^|/)external_opponent_feedback_analysis\.md$"
+    # import-working-doc extracts carry the student's text and comment threads verbatim.
+    r"|(^|/)working-doc-[0-9]{4}-[0-9]{2}-[0-9]{2}(-[0-9]+)?(\.changes)?\.md$"
     r"|(^|/)work/theses_similarity/review_draft\.md$"
 )
 PRIVATE_GITHUB_RE = re.compile(

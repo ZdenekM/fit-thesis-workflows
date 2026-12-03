@@ -14,7 +14,7 @@ from thesis_review_workflow.cases import MissingCurrentRound, repo_root, resolve
 from thesis_review_workflow.delivery import DELIVERY_OPERATION, final_renders, undelivered_renders
 from thesis_review_workflow.ids import validate_id
 from thesis_review_workflow.input_provenance import sha256_file
-from thesis_review_workflow.operation_log import OPERATION_LOG_REL, append_operation
+from thesis_review_workflow.operation_log import OPERATION_LOG_REL, append_operation, load_operation_log
 
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{12,64}$")
@@ -77,8 +77,7 @@ def digest_target(round_dir: Path, prefix: str) -> tuple[str, str]:
 def default_target(round_dir: Path) -> tuple[str, str]:
     pending = undelivered_renders(round_dir)
     if len(pending) == 1:
-        render = pending[0]
-        return (render.artifacts[-1] if render.artifacts else ""), render.pdf_sha256
+        return digest_target(round_dir, pending[0].pdf_sha256)
     if not pending:
         raise ValueError(
             "no final render-feedback PDF of this round is waiting for a delivery record; "
@@ -117,6 +116,10 @@ def main(argv: list[str]) -> int:
         if not round_dir.is_dir():
             raise ValueError(f"Round does not exist: cases/{args.case_id}/rounds/{round_id}")
         errors = private_root_errors(root, case_dir) + contained_write_errors(case_dir, [round_dir / OPERATION_LOG_REL])
+        _records, log_errors = load_operation_log(round_dir)
+        if log_errors:
+            # Appending to a log readers reject would confirm a send nothing can read back.
+            errors.append(f"repair {OPERATION_LOG_REL.as_posix()} first: {log_errors[0]}")
         if errors:
             raise ValueError("\n".join(errors))
         if args.artifact:
