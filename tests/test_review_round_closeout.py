@@ -5,7 +5,9 @@ from typing import cast
 
 from thesis_review_workflow import commands
 from thesis_review_workflow.cli import review_round_closeout
+from thesis_review_workflow.cli.init_review_manifest import sha256_file, workflow_checker_version
 from thesis_review_workflow.commands import Step
+from thesis_review_workflow.review_pipeline_orchestration import validate_review_run_trace_payload
 
 
 def write_transition_artifacts(round_dir: Path, *, profile_id: str = "opponent_report_review") -> None:
@@ -660,6 +662,44 @@ def test_closeout_trace_rebuild_preserves_both_declarations(tmp_path: Path) -> N
     rebuilt = json.loads(trace_path.read_text(encoding="utf-8"))
     assert rebuilt["review_phase"] == "early"
     assert rebuilt["code_source"] == "github"
+
+
+def test_only_passed_closeout_event_attests_existing_context_files(tmp_path: Path) -> None:
+    case_dir = tmp_path / "cases" / "case-a"
+    round_dir = case_dir / "rounds" / "round-a"
+    paths = {
+        "case:case.md": case_dir / "case.md",
+        "case:current-round.txt": case_dir / "current-round.txt",
+        "repo:profiles/default.md": tmp_path / "profiles" / "default.md",
+        "repo:profiles/local/default.md": tmp_path / "profiles" / "local" / "default.md",
+        "repo:config/supervisor-deadlines.tsv": tmp_path / "config" / "supervisor-deadlines.tsv",
+        "round:work/operation_log.jsonl": round_dir / "work" / "operation_log.jsonl",
+    }
+    for key, path in paths.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(key, encoding="utf-8")
+    for status in ("started", "failed", "passed"):
+        review_round_closeout.append_closeout_trace(
+            round_dir,
+            case_id="case-a",
+            round_id="round-a",
+            profile_id="supervisor_feedback",
+            status=status,
+            command="review-round-closeout",
+        )
+    trace = json.loads((round_dir / "work/review_run_trace.json").read_text(encoding="utf-8"))
+    started, failed, passed = trace["events"]
+    assert "attested_context" not in started
+    assert "attested_context" not in failed
+    assert passed["attested_context"] == {
+        "checker_version": workflow_checker_version(tmp_path),
+        "dependency_sha256": {key: sha256_file(path) for key, path in paths.items()},
+    }
+
+    passed["attested_context"]["dependency_sha256"]["case:case.md"] = "invalid"
+    assert "events[3].attested_context.dependency_sha256['case:case.md'] must be a sha256 hex string" in (
+        validate_review_run_trace_payload(trace)
+    )
 
 
 def test_closeout_recovery_command_carries_every_declaration() -> None:

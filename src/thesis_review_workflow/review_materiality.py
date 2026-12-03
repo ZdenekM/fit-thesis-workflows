@@ -7,7 +7,7 @@ import re
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from thesis_review_workflow.cases import previous_round_ids
 from thesis_review_workflow.code_workspace import code_workspace_holds_code
@@ -80,6 +80,14 @@ EARLY_DEFERRED_ROLES = ("typography_formal", "literature_citation", "figure_medi
 # already carries, so synthesis never loses sight of an existing review output.
 EARLY_DEFERRED_SCOPE = "deferred_early_phase"
 REVIEW_RUN_TRACE_REL = "work/review_run_trace.json"
+ATTESTED_DEPENDENCY_KEYS = (
+    "case:case.md",
+    "case:current-round.txt",
+    "repo:profiles/default.md",
+    "repo:profiles/local/default.md",
+    "repo:config/supervisor-deadlines.tsv",
+    "round:work/operation_log.jsonl",
+)
 PACKET_ROLE_FILES = {
     "figure_media": Path("work/review_materiality/supervisor_feedback/figure_media.json"),
     "typography_formal": Path("work/review_materiality/supervisor_feedback/typography_formal.json"),
@@ -188,6 +196,15 @@ ALLOWED_SYNTHETIC_REFS = (
     "code-source:",
 )
 SUPPORT_REFRESH_REFS = {COMMON_BRIEFING_REL, CURRENT_EVIDENCE_SNAPSHOT_REL}
+
+
+class AttestedContext(TypedDict):
+    checker_version: str
+    dependency_sha256: dict[str, str]
+
+
+class ClosedRoundContext(AttestedContext):
+    completed_at: str
 
 
 @dataclass(frozen=True)
@@ -416,6 +433,27 @@ def infer_phase(round_dir: Path, workflow_profile: str, requested_phase: str) ->
         return "final"
     _ = round_dir
     return "non_final"
+
+
+def closed_round_context_from_trace(round_dir: Path) -> ClosedRoundContext | None:
+    """Read the attestation if this supervisor-feedback round ends in a passed closeout."""
+    # Orchestration also consumes materiality decisions.
+    from thesis_review_workflow.review_pipeline_orchestration import validate_review_run_trace_payload
+
+    trace, _ = load_json_object(round_dir / REVIEW_RUN_TRACE_REL)
+    if not trace or trace.get("profile_id") != "supervisor_feedback" or validate_review_run_trace_payload(trace):
+        return None
+    if trace["case_id"] != round_dir.parents[1].name or trace["round_id"] != round_dir.name or not trace["events"]:
+        return None
+    event = trace["events"][-1]
+    if event["phase"] != "closeout" or event["status"] != "passed" or "attested_context" not in event:
+        return None
+    context = event["attested_context"]
+    return {
+        "checker_version": context["checker_version"],
+        "dependency_sha256": context["dependency_sha256"],
+        "completed_at": event["completed_at"],
+    }
 
 
 def declared_review_phase_from_trace(round_dir: Path) -> str | None:

@@ -2,9 +2,11 @@ import json
 import sys
 from pathlib import Path
 
-from thesis_review_workflow.agent_coverage import COVERAGE_REL, build_coverage
+import pytest
+
+from thesis_review_workflow.agent_coverage import COVERAGE_REL, build_coverage, validate_coverage
 from thesis_review_workflow.claim_review_basis import CLAIM_REVIEW_BASIS_REL, CLAIM_REVIEW_BASIS_SCHEMA
-from thesis_review_workflow.cli import init_review_manifest, register_review_artifact
+from thesis_review_workflow.cli import check_review_manifest, init_review_manifest, register_review_artifact
 from thesis_review_workflow.cli.check_review_manifest import (
     artifact_review_ok,
     check_helper_checks,
@@ -21,6 +23,7 @@ from thesis_review_workflow.cli.init_review_manifest import (
     run_check_record,
     workflow_checker_version,
 )
+from thesis_review_workflow.cli.review_round_closeout import append_closeout_trace
 from thesis_review_workflow.review_delta import build_review_delta_payload, review_delta_record_rel
 from thesis_review_workflow.review_manifest import (
     REUSE_INDEX_REL,
@@ -34,6 +37,8 @@ from thesis_review_workflow.review_manifest import (
     register_artifact,
     registration_defaults,
 )
+from thesis_review_workflow.review_packets import write_common_briefing
+from thesis_review_workflow.review_pipeline_orchestration import REVIEW_RUN_TRACE_REL
 from thesis_review_workflow.work_artifacts import (
     collect_supporting_work_artifacts,
     sha256_file,
@@ -73,6 +78,7 @@ def test_helper_dependency_hashes_include_report_calibration_basis_when_trace_bo
 
 def test_helper_dependency_hashes_include_not_applicable_calibration_sources(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
+    (repo / "src/thesis_review_workflow").mkdir(parents=True)
     round_dir = repo / "cases" / "case-a" / "rounds" / "round-a"
     trace = round_dir / "work" / "opponent_report_trace.json"
     profile = repo / "profiles" / "default.md"
@@ -582,6 +588,7 @@ def test_init_manifest_adds_report_calibration_check_for_bound_report(tmp_path: 
 
 def test_init_manifest_adds_report_calibration_check_for_not_applicable_trace(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
+    (repo / "src/thesis_review_workflow").mkdir(parents=True)
     round_dir = repo / "cases" / "case-a" / "rounds" / "round-a"
     clean = round_dir / "outputs" / "oponent_posudek_navrh.md"
     trace = round_dir / "work" / "opponent_report_trace.json"
@@ -3855,3 +3862,218 @@ def test_generated_record_provider_is_additive() -> None:
     }
     # A provider is recorded only when supplied.
     assert generated_record("r", "a", "generation", "", "claude")["provider"] == "claude"
+
+
+def write_feedback_test_trace(round_dir: Path, state: str) -> None:
+    if state == "no_trace":
+        return
+    profile_id = state if state in {"opponent_materials", "supervisor_report"} else "supervisor_feedback"
+    append_closeout_trace(
+        round_dir,
+        case_id="case-a",
+        round_id="round-a",
+        profile_id=profile_id,
+        status=state if state in {"started", "failed"} else "passed",
+        command="review-round-closeout",
+    )
+    if state in {"later_event", "legacy_pass"}:
+        path = round_dir / REVIEW_RUN_TRACE_REL
+        trace = json.loads(path.read_text(encoding="utf-8"))
+        if state == "later_event":
+            trace["events"].append({"phase": "packet_prep", "status": "passed"})
+        else:
+            del trace["events"][-1]["attested_context"]
+        path.write_text(json.dumps(trace), encoding="utf-8")
+
+
+@pytest.fixture
+def feedback_manifest(tmp_path: Path, monkeypatch, request) -> Path:
+    root = tmp_path / "repo"
+    case_dir = root / "cases/case-a"
+    round_dir = case_dir / "rounds/round-a"
+    final = round_dir / "outputs/feedback_student.md"
+    draft = round_dir / "work/feedback_student_draft.md"
+    for path in (
+        case_dir / "case.md",
+        round_dir / "notes/assignment.md",
+        root / "profiles/default.md",
+        root / "config/supervisor-deadlines.tsv",
+        final,
+        draft,
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(path.name + "\n", encoding="utf-8")
+    (case_dir / "current-round.txt").write_text("round-a\n", encoding="utf-8")
+    approval = round_dir / "work/reviews/supervisor_feedback_review.json"
+    approval.parent.mkdir()
+    approval.write_text(
+        json.dumps(
+            {
+                "workflow_profile": "supervisor_feedback",
+                "reviewer_role": "thesis-supervisor-feedback-review",
+                "reviewer_agent": "reviewer",
+                "verdict": "approved",
+                "blocking_findings_count": 0,
+                "reviewed_artifact_path": "outputs/feedback_student.md",
+                "reviewed_artifact_sha256": sha256_file(final),
+                "review_basis_path": "work/feedback_student_draft.md",
+                "review_basis_sha256": sha256_file(draft),
+                "checks_observed": ["check-supervisor-ready", "check-feedback-language", "check-feedback-output"],
+                "limitations": [],
+                "timestamp": "2026-12-03T08:00:00Z",
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_common_briefing("case-a", "round-a", "2026-12-03T08:00:00Z", round_dir)
+    write_feedback_test_trace(round_dir, getattr(request, "param", "closed"))
+
+    # Seed passed helper records and their real dependency/target hashes under the
+    # temporary root, like the final manifest refresh following the trace verdict.
+    def passed_helper(root: Path, round_dir: Path, check: dict) -> None:
+        check.update(status="passed", checked_at="2026-12-03T08:00:00Z", exit_code=0)
+
+    monkeypatch.setattr(init_review_manifest, "repo_root", lambda: root)
+    monkeypatch.setattr(init_review_manifest, "run_check_record", passed_helper)
+    monkeypatch.setattr(sys, "argv", ["init-review-manifest", "--run-checks", "case-a", "round-a"])
+    assert init_review_manifest.main() == 0
+    monkeypatch.setattr(check_review_manifest, "repo_root", lambda: root)
+
+    # Run coverage in-process so the entire fixture lives under the temporary root.
+    def check_coverage(root, case_id, round_id, round_dir, manifest, require_complete, errors):
+        coverage = json.loads((round_dir / COVERAGE_REL).read_text(encoding="utf-8"))
+        coverage_errors, _ = validate_coverage(coverage, manifest, case_id, round_id, round_dir)
+        errors.extend(coverage_errors)
+
+    monkeypatch.setattr(check_review_manifest, "check_agent_coverage_gate", check_coverage)
+    return round_dir
+
+
+def check_feedback_manifest(capsys) -> tuple[int, list[str]]:
+    result = check_review_manifest.main(["check-review-manifest", "--require-complete", "case-a", "round-a"])
+    return result, capsys.readouterr().err.splitlines()
+
+
+STALE_READY_DEPENDENCY = "helper_checks check-supervisor-ready: dependency_sha256 is stale"
+
+
+@pytest.mark.parametrize(
+    ("feedback_manifest", "closed"),
+    [
+        ("closed", True),
+        ("no_trace", False),
+        ("started", False),
+        ("failed", False),
+        ("later_event", False),
+        ("legacy_pass", False),
+        ("opponent_materials", False),
+        ("supervisor_report", False),
+    ],
+    indirect=["feedback_manifest"],
+)
+def test_feedback_manifest_context_edits(feedback_manifest: Path, closed: bool, capsys) -> None:
+    round_dir = feedback_manifest
+    case_dir = round_dir.parents[1]
+    root = round_dir.parents[3]
+    result, baseline = check_feedback_manifest(capsys)
+    assert result == 0, baseline
+    if closed:
+        trace = json.loads((round_dir / REVIEW_RUN_TRACE_REL).read_text(encoding="utf-8"))
+        assert len(baseline) == 1 and baseline[0].startswith("WARNING: ")
+        assert trace["events"][-1]["completed_at"] in baseline[0]
+    else:
+        assert baseline == []
+
+    briefing = "work/common_briefing.json: "
+    (case_dir / "rounds/round-b").mkdir()
+    edits = [
+        (
+            round_dir / "work/operation_log.jsonl",
+            "{}",
+            [briefing + "report_calibration_sources item 3: existing file records must include sha256"],
+        ),
+        (
+            case_dir / "case.md",
+            "updated case",
+            [briefing + "common_inputs item 1: sha256 is stale for case.md", STALE_READY_DEPENDENCY],
+        ),
+        (case_dir / "current-round.txt", "round-b", [STALE_READY_DEPENDENCY]),
+        (
+            root / "profiles/default.md",
+            "updated profile",
+            [
+                briefing + "reviewer_profile_inputs item 1: sha256 is stale for profiles/default.md",
+                STALE_READY_DEPENDENCY,
+            ],
+        ),
+        (
+            root / "profiles/local/default.md",
+            "new profile",
+            [
+                briefing + "reviewer_profile_inputs item 2: existing file records must include sha256",
+                STALE_READY_DEPENDENCY,
+            ],
+        ),
+        (root / "config/supervisor-deadlines.tsv", "updated deadlines", [STALE_READY_DEPENDENCY]),
+        (
+            root / "src/thesis_review_workflow/new_checker.py",
+            "# New module",
+            ["helper_checks check-supervisor-ready: checker_version is stale"],
+        ),
+    ]
+    for path, content, strict_errors in edits:
+        original = path.read_bytes() if path.is_file() else None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content + "\n", encoding="utf-8")
+        result, diagnostics = check_feedback_manifest(capsys)
+        if closed:
+            # Keep the delivery log and case edits in place as the round advances.
+            assert (result, diagnostics) == (0, baseline), path
+            continue
+        assert result == 1, path
+        for error in strict_errors:
+            assert f"ERROR: {error}" in diagnostics, (path, diagnostics)
+        if original is None:
+            path.unlink()
+        else:
+            path.write_bytes(original)
+
+
+@pytest.mark.parametrize(
+    ("rel_path", "expected"),
+    [
+        ("outputs/feedback_student.md", "outputs/feedback_student.md: artifact_sha256 does not match current file"),
+        ("notes/assignment.md", "helper_checks check-supervisor-ready: dependency_sha256 is stale"),
+    ],
+)
+def test_closed_feedback_manifest_checks_round_files(
+    feedback_manifest: Path, rel_path: str, expected: str, capsys
+) -> None:
+    (feedback_manifest / rel_path).write_text("edited after closeout\n", encoding="utf-8")
+    result, diagnostics = check_feedback_manifest(capsys)
+    assert result == 1 and f"ERROR: {expected}" in diagnostics
+
+
+@pytest.mark.parametrize("recorded", ["case:case.md", "repo:profiles/default.md", "checker_version"])
+def test_closed_feedback_manifest_requires_recorded_context_to_match_attestation(
+    feedback_manifest: Path, recorded: str, capsys
+) -> None:
+    path = feedback_manifest / "work/review_manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    ready = next(check for check in manifest["helper_checks"] if check["check"] == "check-supervisor-ready")
+    root = feedback_manifest.parents[3]
+    if recorded == "checker_version":
+        module = root / "src/thesis_review_workflow/new_checker.py"
+        module.parent.mkdir(parents=True)
+        module.write_text("# New module\n", encoding="utf-8")
+        ready["checker_version"] = workflow_checker_version(root)
+        field = "checker_version"
+    else:
+        prefix, relative_path = recorded.split(":", 1)
+        changed = (feedback_manifest.parents[1] if prefix == "case" else root) / relative_path
+        changed.write_text("updated after closeout\n", encoding="utf-8")
+        ready["dependency_sha256"][recorded] = sha256_file(changed)
+        field = "dependency_sha256"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    result, diagnostics = check_feedback_manifest(capsys)
+    assert result == 1 and f"ERROR: helper_checks check-supervisor-ready: {field} is stale" in diagnostics

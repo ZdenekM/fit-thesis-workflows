@@ -18,6 +18,12 @@ from thesis_review_workflow.cli.context import (
     resolve_round,
     validate_id,
 )
+from thesis_review_workflow.cli.init_review_manifest import (
+    case_dir_from_round,
+    hash_existing_paths,
+    repo_root_from_round,
+    workflow_checker_version,
+)
 from thesis_review_workflow.closeout_preflight import free_space_preflight_step
 from thesis_review_workflow.commands import (
     PROCESS_GROUP_MODE_ENV,
@@ -28,8 +34,10 @@ from thesis_review_workflow.commands import (
 )
 from thesis_review_workflow.review_delta import review_delta_closeout_errors
 from thesis_review_workflow.review_materiality import (
+    ATTESTED_DEPENDENCY_KEYS,
     DECLARABLE_CODE_SOURCES,
     DECLARABLE_PHASES,
+    AttestedContext,
     declared_code_source_from_trace,
     declared_review_phase_from_trace,
 )
@@ -663,6 +671,16 @@ def trace_hashes(round_dir: Path, refs: tuple[str, ...]) -> tuple[tuple[str, str
     return tuple(pairs)
 
 
+def build_attested_context(round_dir: Path) -> AttestedContext:
+    root = repo_root_from_round(round_dir)
+    bases = {"case": case_dir_from_round(round_dir), "repo": root, "round": round_dir}
+    paths = []
+    for key in ATTESTED_DEPENDENCY_KEYS:
+        scope, rel_path = key.split(":", 1)
+        paths.append((key, bases[scope] / rel_path))
+    return {"checker_version": workflow_checker_version(root), "dependency_sha256": hash_existing_paths(paths)}
+
+
 def append_closeout_trace(
     round_dir: Path,
     *,
@@ -683,6 +701,7 @@ def append_closeout_trace(
         output_refs=tuple(ref for ref in (MANIFEST_REL, COVERAGE_REL) if (round_dir / ref).is_file()),
         source_sha256=trace_hashes(round_dir, (REVIEW_ROLE_PLAN_REL,)),
         output_sha256=trace_hashes(round_dir, (MANIFEST_REL, COVERAGE_REL)),
+        attested_context=build_attested_context(round_dir) if status == "passed" else None,
     )
     payload: dict[str, Any]
     try:

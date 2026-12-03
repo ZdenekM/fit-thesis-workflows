@@ -13,8 +13,10 @@ from thesis_review_workflow.code_quality_omen import CODE_QUALITY_OMEN_REL, load
 from thesis_review_workflow.paths import is_safe_round_relative_path
 from thesis_review_workflow.reuse import artifact_role_for_role_plan_role
 from thesis_review_workflow.review_materiality import (
+    ATTESTED_DEPENDENCY_KEYS,
     DECLARABLE_CODE_SOURCES,
     DECLARABLE_PHASES,
+    AttestedContext,
     profile_index_rel,
     role_file_for_profile,
     unresolved_required_next_actions,
@@ -221,6 +223,7 @@ class ReviewRunTraceEvent:
     source_sha256: tuple[tuple[str, str], ...] = ()
     output_sha256: tuple[tuple[str, str], ...] = ()
     notes: tuple[str, ...] = ()
+    attested_context: AttestedContext | None = None
 
     def to_json(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -238,6 +241,8 @@ class ReviewRunTraceEvent:
             payload["started_at"] = self.started_at
         if self.completed_at:
             payload["completed_at"] = self.completed_at
+        if self.attested_context is not None:
+            payload["attested_context"] = self.attested_context
         return payload
 
 
@@ -1460,9 +1465,13 @@ def validate_review_run_trace_payload(payload: dict[str, Any]) -> list[str]:
     trace_path = payload.get("trace_path")
     if trace_path != REVIEW_RUN_TRACE_REL:
         errors.append(f"trace_path must be {REVIEW_RUN_TRACE_REL}")
-    if "review_phase" in payload and payload.get("review_phase") not in DECLARABLE_PHASES:
+    if "review_phase" in payload and (
+        not isinstance(payload["review_phase"], str) or payload["review_phase"] not in DECLARABLE_PHASES
+    ):
         errors.append(f"review_phase must be one of {sorted(DECLARABLE_PHASES)} when present")
-    if "code_source" in payload and payload.get("code_source") not in DECLARABLE_CODE_SOURCES:
+    if "code_source" in payload and (
+        not isinstance(payload["code_source"], str) or payload["code_source"] not in DECLARABLE_CODE_SOURCES
+    ):
         errors.append(f"code_source must be one of {sorted(DECLARABLE_CODE_SOURCES)} when present")
     profile_id = payload.get("profile_id")
     if isinstance(profile_id, str) and profile_id.strip():
@@ -1490,13 +1499,39 @@ def validate_review_run_trace_payload(payload: dict[str, Any]) -> list[str]:
         if phase not in TRACE_PHASES:
             errors.append(f"{prefix}.phase must be one of {sorted(TRACE_PHASES)}")
         status = event.get("status")
-        if status not in TRACE_STATUSES:
+        if not isinstance(status, str) or status not in TRACE_STATUSES:
             errors.append(f"{prefix}.status must be one of {sorted(TRACE_STATUSES)}")
         _validate_trace_ref_list(event, "source_refs", prefix, errors)
         _validate_trace_ref_list(event, "output_refs", prefix, errors)
         _validate_trace_hash_map(event, "source_sha256", prefix, errors)
         _validate_trace_hash_map(event, "output_sha256", prefix, errors)
+        if "attested_context" in event:
+            _validate_attested_context(event, prefix, errors)
     return errors
+
+
+def _validate_attested_context(event: dict[str, Any], prefix: str, errors: list[str]) -> None:
+    if event.get("phase") != "closeout" or event.get("status") != "passed":
+        errors.append(f"{prefix}.attested_context requires a passed closeout event")
+    if not isinstance(event.get("completed_at"), str) or not event["completed_at"].strip():
+        errors.append(f"{prefix}.completed_at must be a non-empty string for an attested closeout")
+    prefix = f"{prefix}.attested_context"
+    context = event["attested_context"]
+    if not isinstance(context, dict):
+        errors.append(f"{prefix} must be an object")
+        return
+    version = context.get("checker_version")
+    if not isinstance(version, str) or not SHA256_RE.fullmatch(version):
+        errors.append(f"{prefix}.checker_version must be a sha256 hex string")
+    hashes = context.get("dependency_sha256")
+    if not isinstance(hashes, dict):
+        errors.append(f"{prefix}.dependency_sha256 must be an object")
+        return
+    for key, digest in hashes.items():
+        if key not in ATTESTED_DEPENDENCY_KEYS:
+            errors.append(f"{prefix}.dependency_sha256 has unknown dependency {key!r}")
+        if not isinstance(digest, str) or not SHA256_RE.fullmatch(digest):
+            errors.append(f"{prefix}.dependency_sha256[{key!r}] must be a sha256 hex string")
 
 
 def _validate_trace_ref_list(event: dict[str, Any], field: str, prefix: str, errors: list[str]) -> None:

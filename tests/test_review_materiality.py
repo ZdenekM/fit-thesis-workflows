@@ -12,6 +12,7 @@ from thesis_review_workflow.review_materiality import (
     WORKFLOW_PROFILES,
     MaterialityDecision,
     build_materiality_decisions,
+    closed_round_context_from_trace,
     impact_for,
     load_review_materiality_index,
     sha256_file,
@@ -599,6 +600,45 @@ def test_revision_diff_ignores_a_later_round_and_a_hidden_directory(tmp_path: Pa
         (later / "outputs" / "feedback_student.md").write_text("# feedback\n", encoding="utf-8")
 
     assert "revision_diff" not in material_roles(round_dir)
+
+
+def test_closed_context_requires_a_readable_valid_trace(tmp_path: Path) -> None:
+    round_dir = make_round(tmp_path)
+    path = round_dir / "work/review_run_trace.json"
+    context = {"checker_version": "0" * 64, "dependency_sha256": {}}
+    passed = {
+        "phase": "closeout",
+        "status": "passed",
+        "completed_at": "2026-12-03T08:00:00Z",
+        "attested_context": context,
+    }
+    trace = {
+        "schema_version": "review-run-trace-v1",
+        "case_id": "case-a",
+        "round_id": "round-a",
+        "profile_id": "supervisor_feedback",
+        "workflow_profile": "supervisor_feedback",
+        "materiality_profile": "supervisor_feedback",
+        "operator_surface": "supervisor_feedback",
+        "generated_at": passed["completed_at"],
+        "trace_path": "work/review_run_trace.json",
+        "events": [passed],
+    }
+    write_json(path, trace)
+    assert closed_round_context_from_trace(round_dir) == {**context, "completed_at": passed["completed_at"]}
+
+    for overrides in (
+        {"events": [{"phase": "start", "status": []}, passed]},
+        {"events": [{**passed, "attested_context": {"checker_version": "0" * 64}}]},
+        {"events": [{**passed, "completed_at": ""}]},
+        {"case_id": "case-b"},
+        {"code_source": []},
+    ):
+        write_json(path, {**trace, **overrides})
+        assert closed_round_context_from_trace(round_dir) is None, overrides
+    for unreadable in (b"{", b"\xff"):
+        path.write_bytes(unreadable)
+        assert closed_round_context_from_trace(round_dir) is None
 
 
 def test_early_phase_is_never_inferred_without_an_operator_declaration(tmp_path: Path) -> None:

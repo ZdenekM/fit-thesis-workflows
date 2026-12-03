@@ -16,6 +16,7 @@ from thesis_review_workflow.commands import repo_command_environment, resolve_re
 from thesis_review_workflow.delivery import round_delivery_summary
 from thesis_review_workflow.evidence_capsules import EVIDENCE_CAPSULES_REL, validate_evidence_capsules_payload
 from thesis_review_workflow.input_provenance import INPUT_PROVENANCE_REL
+from thesis_review_workflow.operation_log import OPERATION_LOG_REL
 from thesis_review_workflow.paths import is_safe_round_relative_path
 from thesis_review_workflow.report_calibration import (
     REPORT_CALIBRATION_BASIS_REL,
@@ -851,6 +852,7 @@ def validate_common_briefing_payload(
     round_dir: Path | None = None,
     case_id: str | None = None,
     round_id: str | None = None,
+    attested_hashes: dict[str, str] | None = None,
 ) -> list[str]:
     errors: list[str] = []
     if not isinstance(loaded, dict):
@@ -881,6 +883,14 @@ def validate_common_briefing_payload(
         "limitations",
     ):
         _validate_string_list_field(loaded, field, f"{rel_path}: {field}", errors)
+    attested_records: dict[str, dict[str, str | None]] = {}
+    if attested_hashes is not None:
+        log_path = OPERATION_LOG_REL.as_posix()
+        attested_records = {
+            "common_inputs": {path: attested_hashes.get(f"case:{path}") for path in CASE_INPUTS},
+            "reviewer_profile_inputs": {path: attested_hashes.get(f"repo:{path}") for path in PROFILE_INPUTS},
+            "report_calibration_sources": {log_path: attested_hashes.get(f"round:{log_path}")},
+        }
     for field, base in (
         ("common_inputs", round_dir.parents[1] if round_dir is not None else None),
         ("reviewer_profile_inputs", round_dir.parents[3] if round_dir is not None else None),
@@ -892,12 +902,12 @@ def validate_common_briefing_payload(
         ("advisory_artifacts", round_dir),
         ("context_handoffs", round_dir),
     ):
-        _validate_record_list(loaded.get(field), f"{rel_path}: {field}", base, errors)
+        _validate_record_list(loaded.get(field), f"{rel_path}: {field}", base, errors, attested_records.get(field, {}))
     if report_calibration_scope == "not_applicable":
         _validate_report_calibration_absent(loaded, rel_path, errors)
     else:
         _validate_report_calibration_source_records(
-            loaded.get("report_calibration_sources"), rel_path, round_dir, errors
+            loaded.get("report_calibration_sources"), rel_path, round_dir, errors, attested_hashes=attested_hashes
         )
     return errors
 
@@ -912,7 +922,9 @@ def _validate_string_list_field(loaded: dict[str, object], field: str, prefix: s
             errors.append(f"{prefix} item {index}: item must be str")
 
 
-def _validate_record_list(value: object, prefix: str, base_dir: Path | None, errors: list[str]) -> None:
+def _validate_record_list(
+    value: object, prefix: str, base_dir: Path | None, errors: list[str], attested_records: dict[str, str | None]
+) -> None:
     if not isinstance(value, list):
         errors.append(f"{prefix} must be list")
         return
@@ -931,6 +943,11 @@ def _validate_record_list(value: object, prefix: str, base_dir: Path | None, err
         digest = item.get("sha256")
         if digest is not None and (not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)):
             errors.append(f"{item_prefix}: sha256 must be a 64-character hex string when present")
+        if path_value in attested_records:
+            expected = attested_records[path_value]
+            if digest != expected or (status == "missing") != (expected is None):
+                errors.append(f"{item_prefix}: record differs from attested context for {path_value}")
+            continue
         if base_dir is None:
             continue
         target = base_dir / path_value
@@ -951,15 +968,21 @@ def _validate_report_calibration_source_records(
     rel_path: str,
     round_dir: Path | None,
     errors: list[str],
+    *,
+    attested_hashes: dict[str, str] | None,
 ) -> None:
     if not isinstance(value, list):
         return
     actual_paths: set[str] = set()
+    log_path = OPERATION_LOG_REL.as_posix()
     for index, item in enumerate(value, start=1):
         if not isinstance(item, dict):
             continue
         path_value = item.get("path")
         if not isinstance(path_value, str):
+            continue
+        # The generated briefing includes a missing placeholder even when there was no log.
+        if attested_hashes is not None and path_value == log_path and item.get("status") == "missing":
             continue
         actual_paths.add(path_value)
         if isinstance(path_value, str) and not is_report_calibration_source_path(path_value):
@@ -970,6 +993,11 @@ def _validate_report_calibration_source_records(
     if round_dir is None:
         return
     expected_paths = set(report_calibration_source_paths(round_dir))
+    if attested_hashes is not None:
+        if f"round:{log_path}" in attested_hashes:
+            expected_paths.add(log_path)
+        else:
+            expected_paths.discard(log_path)
     for path in sorted(expected_paths.difference(actual_paths)):
         errors.append(f"{rel_path}: report_calibration_sources missing current source {path}")
     for path in sorted(actual_paths.difference(expected_paths)):

@@ -390,6 +390,7 @@ def validate_supporting_work_artifacts(
     *,
     case_id: str | None = None,
     round_id: str | None = None,
+    attested_hashes: dict[str, str] | None = None,
 ) -> list[str]:
     if not isinstance(records, list):
         return []
@@ -414,7 +415,9 @@ def validate_supporting_work_artifacts(
             errors.append(f"supporting_work_artifacts item {index}: artifact_sha256 is stale for {rel_path}")
         expected_schemas = KNOWN_JSON_ARTIFACT_SCHEMAS.get(rel_path)
         if expected_schemas:
-            validate_json_work_artifact(path, rel_path, expected_schemas, round_dir, case_id, round_id, errors)
+            validate_json_work_artifact(
+                path, rel_path, expected_schemas, round_dir, case_id, round_id, errors, attested_hashes=attested_hashes
+            )
         elif is_review_approval_path(rel_path):
             errors.extend(
                 validate_review_approval_artifact(
@@ -507,6 +510,8 @@ def validate_json_work_artifact(
     case_id: str | None,
     round_id: str | None,
     errors: list[str],
+    *,
+    attested_hashes: dict[str, str] | None = None,
 ) -> None:
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -552,6 +557,7 @@ def validate_json_work_artifact(
                 round_dir=round_dir,
                 case_id=case_id,
                 round_id=round_id,
+                attested_hashes=attested_hashes,
             )
         )
     elif rel_path == EVIDENCE_CAPSULES_REL:

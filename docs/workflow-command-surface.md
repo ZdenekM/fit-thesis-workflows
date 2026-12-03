@@ -107,6 +107,8 @@ recovery command before detailed helper transcripts. Helper interruptions clean
 up the active child process tree through POSIX process groups or native Windows
 process-tree termination; do not rely on WSL-only shutdown assumptions.
 
+When the last trace event is a passed `supervisor_feedback` closeout with an attested context, `check-review-manifest` reports the closeout time and checks helper versions and dependencies against the recorded checker version, case metadata, current-round pointer, reviewer profiles and supervisor deadlines. The common briefing uses the attested case and profile hashes and the operation log's hash or absence at closeout. Round-owned outputs, drafts, review records, approvals, evidence, helper targets and round-scoped helper dependencies still have to match disk. A later trace event, an older closeout without an attestation, or a different profile uses the current files and checker version throughout.
+
 `record-workflow-operation` is the lightweight reconstruction surface for case
 work. It appends JSONL events to `work/operation_log.jsonl` when a role fails,
 is blocked, is skipped, gets a manual fallback, or receives an operator

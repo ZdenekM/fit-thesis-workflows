@@ -44,7 +44,11 @@ from thesis_review_workflow.review_approvals import (
     validate_review_approval_with_manifest,
 )
 from thesis_review_workflow.review_manifest import claim_basis_applies_to_artifact, claim_basis_dependency_refs
-from thesis_review_workflow.review_materiality import validate_materiality_workflow_limitations
+from thesis_review_workflow.review_materiality import (
+    AttestedContext,
+    closed_round_context_from_trace,
+    validate_materiality_workflow_limitations,
+)
 from thesis_review_workflow.supervisor_report_calibration import supervisor_report_calibration_profile_check_targets
 from thesis_review_workflow.theses_checker_summary import THESES_CHECKER_SUMMARY_REL, round_uses_theses_checker_summary
 from thesis_review_workflow.theses_similarity import theses_similarity_check_targets, theses_similarity_evidence_present
@@ -382,6 +386,8 @@ def check_helper_checks(
     require_complete: bool,
     errors: list[str],
     warnings: list[str],
+    *,
+    attested_context: AttestedContext | None = None,
 ) -> None:
     if not isinstance(checks, list):
         errors.append("helper_checks must be a list")
@@ -445,13 +451,15 @@ def check_helper_checks(
                         errors.append(f"helper_checks {name}: missing target hash for {target}")
                     elif recorded_hash != sha256_file(path):
                         errors.append(f"helper_checks {name}: target hash is stale for {target}")
-            validate_helper_check_freshness(check, round_dir, errors)
+            validate_helper_check_freshness(check, round_dir, errors, attested_context=attested_context)
     missing = sorted(required - seen)
     for name in missing:
         errors.append(f"missing required helper check record: {name}")
 
 
-def validate_helper_check_freshness(check: dict[str, Any], round_dir: Path, errors: list[str]) -> None:
+def validate_helper_check_freshness(
+    check: dict[str, Any], round_dir: Path, errors: list[str], *, attested_context: AttestedContext | None = None
+) -> None:
     name = check.get("check")
     if name == "check-review-manifest" or not isinstance(name, str) or not name:
         return
@@ -463,18 +471,34 @@ def validate_helper_check_freshness(check: dict[str, Any], round_dir: Path, erro
         workflow_checker_version,
     )
 
-    current_version = workflow_checker_version(repo_root_from_round(round_dir))
+    expected_version = (
+        workflow_checker_version(repo_root_from_round(round_dir))
+        if attested_context is None
+        else attested_context["checker_version"]
+    )
     recorded_version = check.get("checker_version")
     if not isinstance(recorded_version, str) or not recorded_version:
         errors.append(f"helper_checks {name}: missing checker_version")
-    elif recorded_version != current_version:
+    elif recorded_version != expected_version:
         errors.append(f"helper_checks {name}: checker_version is stale")
 
     recorded_dependencies = check.get("dependency_sha256")
-    current_dependencies = helper_dependency_hashes(round_dir, name)
     if not isinstance(recorded_dependencies, dict):
         errors.append(f"helper_checks {name}: missing dependency_sha256")
-    elif recorded_dependencies != current_dependencies:
+        return
+    expected = helper_dependency_hashes(round_dir, name)
+    if attested_context is not None:
+        # Each helper records its own subset of the case and repository dependencies: a key
+        # it recorded, or one it would record now, must carry the value attested at closeout.
+        external = ("case:", "repo:")
+        named = set(recorded_dependencies) | set(expected)
+        expected = {key: digest for key, digest in expected.items() if not key.startswith(external)}
+        expected.update(
+            (key, digest)
+            for key, digest in attested_context["dependency_sha256"].items()
+            if key.startswith(external) and key in named
+        )
+    if recorded_dependencies != expected:
         errors.append(f"helper_checks {name}: dependency_sha256 is stale")
 
 
@@ -894,6 +918,9 @@ def check_manifest(
     errors: list[str],
     warnings: list[str],
 ) -> None:
+    context = closed_round_context_from_trace(round_dir)
+    if context is not None:
+        warnings.append(f"Using supervisor-feedback context attested at closeout on {context['completed_at']}")
     if manifest.get("schema_version") != SCHEMA_VERSION:
         errors.append(f"wrong schema_version: expected {SCHEMA_VERSION}")
     if manifest.get("case_id") != case_id:
@@ -916,6 +943,7 @@ def check_manifest(
                 round_dir,
                 case_id=case_id,
                 round_id=round_id,
+                attested_hashes=context["dependency_sha256"] if context is not None else None,
             )
         )
 
@@ -933,6 +961,7 @@ def check_manifest(
         require_complete,
         errors,
         warnings,
+        attested_context=context,
     )
     check_agent_coverage_gate(root, case_id, round_id, round_dir, manifest, require_complete, errors)
 

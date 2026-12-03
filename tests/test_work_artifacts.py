@@ -562,6 +562,92 @@ def test_common_briefing_rejects_false_present_record_for_missing_file(tmp_path:
     assert any("base_inputs item 1: present records must point to an existing file" in error for error in errors)
 
 
+def test_briefing_compares_a_missing_log_to_its_attested_absence(tmp_path: Path) -> None:
+    round_dir = tmp_path / "cases" / "case-a" / "rounds" / "round-a"
+    (round_dir / "work").mkdir(parents=True)
+    briefing = write_common_briefing("case-a", "round-a", "2026-05-13T12:00:00Z", round_dir)
+    records = collect_supporting_work_artifacts(round_dir)
+    log_path = "work/operation_log.jsonl"
+    (round_dir / log_path).write_text("{}\n", encoding="utf-8")
+
+    assert validate_supporting_work_artifacts(records, round_dir, attested_hashes={}) == []
+    prefix = f"{COMMON_BRIEFING_REL}: report_calibration_sources"
+    assert validate_supporting_work_artifacts(records, round_dir) == [
+        f"{prefix} item 3: existing file records must include sha256"
+    ]
+
+    # An omitted log record is consistent only with an absent log at closeout.
+    payload = json.loads(briefing.read_text(encoding="utf-8"))
+    payload["report_calibration_sources"] = [
+        row for row in payload["report_calibration_sources"] if row["path"] != log_path
+    ]
+    write_json(briefing, payload)
+    records = collect_supporting_work_artifacts(round_dir)
+    assert validate_supporting_work_artifacts(records, round_dir, attested_hashes={}) == []
+    assert validate_supporting_work_artifacts(
+        records, round_dir, attested_hashes={f"round:{log_path}": sha256_file(round_dir / log_path)}
+    ) == [f"{prefix} missing current source {log_path}"]
+
+
+def test_rewritten_briefing_inputs_must_match_the_closeout_context(tmp_path: Path) -> None:
+    case_dir = tmp_path / "cases/case-a"
+    round_dir = case_dir / "rounds/round-a"
+    (round_dir / "work").mkdir(parents=True)
+    profile = tmp_path / "profiles/local/default.md"
+    profile.parent.mkdir(parents=True)
+    profile.write_text("At closeout\n", encoding="utf-8")
+    (case_dir / "case.md").write_text("At closeout\n", encoding="utf-8")
+    attested = {
+        "repo:profiles/local/default.md": sha256_file(profile),
+        "case:case.md": sha256_file(case_dir / "case.md"),
+    }
+
+    profile.unlink()
+    (tmp_path / "profiles/default.md").write_text("New profile\n", encoding="utf-8")
+    (case_dir / "case.md").write_text("After closeout\n", encoding="utf-8")
+    write_common_briefing("case-a", "round-a", "2026-12-03T08:00:00Z", round_dir)
+    records = collect_supporting_work_artifacts(round_dir)
+    assert validate_supporting_work_artifacts(records, round_dir) == []
+    profiles = f"{COMMON_BRIEFING_REL}: reviewer_profile_inputs"
+    assert validate_supporting_work_artifacts(records, round_dir, attested_hashes=attested) == [
+        f"{COMMON_BRIEFING_REL}: common_inputs item 1: record differs from attested context for case.md",
+        f"{profiles} item 1: record differs from attested context for profiles/default.md",
+        f"{profiles} item 2: record differs from attested context for profiles/local/default.md",
+    ]
+
+
+def test_briefing_uses_attested_log_hash_and_current_calibration_notes(tmp_path: Path) -> None:
+    round_dir = tmp_path / "cases" / "case-a" / "rounds" / "round-a"
+    log_path = "work/operation_log.jsonl"
+    log = round_dir / log_path
+    note = round_dir / "notes" / "opponent-report-operator-feedback.md"
+    for path in (log, note):
+        path.parent.mkdir(parents=True)
+        path.write_text("At closeout\n", encoding="utf-8")
+    attested_hashes = {f"round:{log_path}": sha256_file(log)}
+    write_common_briefing("case-a", "round-a", "2026-05-13T12:00:00Z", round_dir)
+    records = collect_supporting_work_artifacts(round_dir)
+    log.unlink()
+
+    prefix = f"{COMMON_BRIEFING_REL}: report_calibration_sources"
+    assert validate_supporting_work_artifacts(records, round_dir, attested_hashes=attested_hashes) == []
+    assert validate_supporting_work_artifacts(records, round_dir) == [
+        f"{prefix} item 3: present records must point to an existing file"
+    ]
+    assert validate_supporting_work_artifacts(records, round_dir, attested_hashes={f"round:{log_path}": "0" * 64}) == [
+        f"{prefix} item 3: record differs from attested context for {log_path}"
+    ]
+    assert validate_supporting_work_artifacts(records, round_dir, attested_hashes={}) == [
+        f"{prefix} item 3: record differs from attested context for {log_path}",
+        f"{prefix} includes stale or unavailable source {log_path}",
+    ]
+
+    note.write_text("After closeout\n", encoding="utf-8")
+    assert validate_supporting_work_artifacts(records, round_dir, attested_hashes=attested_hashes) == [
+        f"{prefix} item 1: sha256 is stale for notes/opponent-report-operator-feedback.md"
+    ]
+
+
 def test_collect_supporting_work_artifacts_records_human_producer_identity(tmp_path: Path) -> None:
     round_dir = tmp_path / "round"
     (round_dir / "inputs").mkdir(parents=True)

@@ -260,30 +260,25 @@ closeout() {
 
 check_delivery() {
   checked scripts/mark-sent "$case_id" "$round_id" --artifact "$final"
-  # Characterization: a closed round's manifest goes stale once mark-sent writes
-  # work/operation_log.jsonl, which the shared briefing hashes as a report
-  # calibration source. plans/feedback_round_provenance_plan.md Slice 4 owns this
-  # and flips the expectation to a pass.
-  local expected='ERROR: work/common_briefing.json: report_calibration_sources item 3: existing file records must include sha256'
+  checked scripts/check-review-manifest --require-complete "$case_id" "$round_id"
+  echo "Consultation complete." >>"$case_dir/case.md"
+  mkdir "$case_dir/rounds/round-b"
+  echo round-b >"$case_dir/current-round.txt"
+  checked scripts/check-review-manifest --require-complete "$case_id" "$round_id"
+
+  # Closeout attests the context. The delivered feedback still has to match its recorded hash.
+  echo "Edited after delivery." >>"$round_dir/$final"
+  local expected='ERROR: outputs/feedback_student.md: artifact_sha256 does not match current file'
   if scripts/check-review-manifest --require-complete "$case_id" "$round_id" >"$TMPDIR/manifest" 2>&1; then
-    echo "$provider: closed-round manifest passed after mark-sent; flip the Slice 4 expectation" >&2
+    echo "$provider: closed-round manifest passed after a final-feedback edit" >&2
     exit 1
   fi
-  # Item 3 must be the operation log mark-sent created, and it must be the only error.
-  python3 - "$round_dir/work/common_briefing.json" <<'PY'
-import json
-import sys
-
-with open(sys.argv[1], encoding="utf-8") as handle:
-    sources = json.load(handle)["report_calibration_sources"]
-assert sources[2]["path"] == "work/operation_log.jsonl", sources[2]
-PY
-  if [[ "$(grep '^ERROR:' "$TMPDIR/manifest")" != "$expected" ]]; then
+  if ! grep -Fxq "$expected" "$TMPDIR/manifest"; then
     cat "$TMPDIR/manifest" >&2
     echo "$provider: unexpected closed-round manifest diagnostic" >&2
     exit 1
   fi
-  echo "$provider: closed-round manifest stale after mark-sent (Slice 4)"
+  echo "$provider: closed-round manifest passed after delivery and caught the final-feedback edit"
 }
 
 run_round() (
