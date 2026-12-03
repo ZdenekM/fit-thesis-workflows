@@ -224,8 +224,10 @@ def main(argv: list[str]) -> int:
             "# Previous Feedback Index",
             "",
             "Use these artifacts when preparing iterative supervisor feedback. Delivery is what",
-            "`render-feedback` and `mark-sent` recorded: hold the student only to feedback marked",
-            'sent; for "not recorded" ask the operator; withheld feedback is private context.',
+            "`render-feedback` and `mark-sent` had recorded when this round was created; the current",
+            "state is in `previous_feedback_refs` of `work/common_briefing.json` and in `case-doctor`.",
+            'Hold the student only to feedback marked sent; for "not recorded" ask the operator;',
+            "withheld feedback is private context.",
             "",
             *[
                 f"- {path} (delivery: {round_delivery_summary(root / PurePosixPath(path).parent.parent)})"

@@ -59,6 +59,10 @@
    - Code refs are currently any existing `prepare-code-workspace` marker plus the GitHub snapshot manifest, so markers from an empty preparation, or a recorded checkout, can vouch for a tree copied in by hand next to them.
    - Match every code-bearing root to a prepare-manifest target or a recorded checkout, and name the unmatched ones with the command that records them.
 
+- [ ] Keep a closed supervisor round's review manifest valid after later operator actions.
+   - Measured 2026-12-03 on three closed consultation rounds: `scripts/check-review-manifest --require-complete` fails on each, because `work/common_briefing.json` hashes `case.md`, the reviewer profiles and `work/operation_log.jsonl`, which later case edits, profile calibration, `render-feedback` and `mark-sent` all change after closeout.
+   - The operation log is hashed as an opponent report-calibration source (`report_calibration.py::REPORT_CALIBRATION_SOURCE_PATHS`), and the shared briefing is deliberately workflow-neutral (`tests/test_supervisor_packets.py::test_common_briefing_is_workflow_neutral_across_packet_generators`), so supervisor rounds inherit it. Decide between scoping report calibration out of supervisor briefings and judging a closed round against what existed at closeout; coordinate with `plans/review_manifest_closeout_repair_plan.md`.
+
 ## P1 - Evidence Coverage
 
 - [ ] Finish external opponent-report supervisor postmortem learning integration.
@@ -70,6 +74,8 @@
    - Keep the inventory contract deterministic and case-neutral: file counts, sizes, path classes, archive depth, and explicitly configured thresholds are valid; semantic conclusions about thesis/code quality still belong to review workflows.
    - Surface oversized, truncated, or hidden submitted-material inventories early enough that packet preparation and closeout do not discover them only through downstream stale-state failures.
    - Store any detailed inventory evidence under the ignored round workspace and expose only bounded manifest refs in tracked docs/tests.
+- [ ] Require a fresh role review when a working-document revision changes only its comments.
+   - `import-working-doc` hands the extract and change report to the reviewers, and round-level input hashes notice a new `.docx`, but no role is forced fresh when only comments changed (deferred in `plans/working_document_and_delivery_plan.md`).
 - [ ] Add late materiality refresh for newly discovered media, demo, quantitative, or evaluation evidence.
    - When parent-side preparation or inventory reveals new evidence classes after the first materiality pass, provide an explicit refresh path rather than silently relying on stale role-plan state.
    - Keep the refresh semantic: deterministic helpers may report new evidence classes and stale materiality support state, but must not infer thesis quality from raw free text or filenames.

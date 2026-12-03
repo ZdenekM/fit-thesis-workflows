@@ -8,7 +8,8 @@ State: Slice 1 landed (37dd9c5) and its internal review findings are fixed; Slic
 Both are committed together and under a second internal round (recheck of the Slice 1 fixes, full
 review of Slice 2).
 
-Next action: adjudicate that round, then write Slice 3's full charter.
+Next action: commit the second round's fixes with Slice 3, then run the one Codex diff round over
+`4e23f14..HEAD`.
 
 Do not read: the operator transcripts this plan was derived from; the Audit Base carries what
 matters from them.
@@ -117,13 +118,25 @@ Verification:
 - `pants test tests/test_delivery.py` and the case-doctor and import-round tests
 - `scripts/smoke-case-doctor`, `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
 
-### Slice 3 - Optional Google Workspace connectors
+### Slice 3 - Optional connectors
 
-Charter form: stub
-Objective: document Drive/Docs export and Calendar consultation bookings as an optional source;
-the agent recommends enabling them once and falls back to the manual download.
-Boundary: no workflow script calls a connector; nothing depends on them.
-Serves: `## Goal`, the connector half.
+Status: in_progress
+Proposed commit message: Document optional Google Workspace connectors as a source for the loop
+Why: with Drive and Calendar connectors the agent can fetch the working document and the next
+consultation date itself; operators without them must not notice any difference.
+Expected paths:
+- `docs/optional-connectors.md`
+- `templates/case-notes.md` (optional `Working document:` field)
+- `AGENTS.md`, `README.md`, `.agents/skills/thesis-supervisor-feedback/SKILL.md`
+Tasks:
+- Document Drive export to `.docx` into `import-working-doc`, the metadata check before import,
+  read-only Calendar bookings matched by the student's name, the once-per-session recommendation,
+  and the privacy limits (no student e-mail in `case.md`, which the local RAG mirror copies).
+- Point the feedback skill's import step and clarification gate at it.
+Out of scope: any workflow script calling a Google API; writes to documents or calendars.
+Verification:
+- `pants test tests/test_assignment_promotion.py tests/test_assignment_draft.py tests/test_plan_contract.py`
+- `scripts/smoke-bootstrap-case`, `scripts/check-private`, `git diff --check`
 
 ## Progress
 
@@ -154,6 +167,19 @@ Serves: `## Goal`, the connector half.
 - 2026-12-03 — Slice 1 fixes and Slice 2 share one commit: both touch
   `review_packets.py::extracted_text_paths` and `::previous_feedback_index`, and splitting that file
   by hunk is not possible in this environment.
+- 2026-12-03 — Second internal round on a97792e (recheck of the Slice 1 fixes; full review of Slice 2;
+  artifacts kept locally). Recheck: 14 of 16 fixed; fixed now: BOM-less UTF-16 (NUL bytes refused),
+  table-level comment markers, image markers no longer parsed out of student text, deleted text in
+  footnotes and text boxes, lock breaking by rename with a fresh-lock check, staging moved to the case
+  directory. Slice 2: fixed summary precedence (a send outweighs a later withheld; an older source is
+  named), `--artifact` contained by `outputs/`, unreadable logs, malformed records, briefing lists only
+  earlier rounds (`cases.py::previous_round_ids`). Deferred to `TODO.md`: closed-round manifests going
+  stale after `render-feedback`/`mark-sent`; measured as already failing on three closed rounds for
+  `case.md` and profile edits too, so not caused by this plan.
+- 2026-12-03 — Slice 3 widened to "optional connectors" (`docs/optional-connectors.md`): the Figma
+  connector reads only files the operator may edit (every view-only attempt failed) and is rationed
+  by seat; the browser is the read-only fallback. The edit-access request to students is a
+  supervisor preference, recorded in the private profile, not in tracked briefs.
 
 ## Final Audit
 

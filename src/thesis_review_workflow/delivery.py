@@ -9,19 +9,25 @@ about whether the student got anything: rounds before `mark-sent` existed all lo
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from thesis_review_workflow.input_provenance import sha256_file
 from thesis_review_workflow.operation_log import load_operation_log
 
 DELIVERY_OPERATION = "student-delivery"
 RENDER_OPERATION = "render-feedback"
+FEEDBACK_REL = "outputs/feedback_student.md"
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
 class FinalRender:
     pdf_sha256: str
+    source_sha256: str
     recorded_at: str
     artifacts: tuple[str, ...]
 
@@ -58,6 +64,7 @@ def final_renders(round_dir: Path) -> list[FinalRender]:
         renders.append(
             FinalRender(
                 pdf_sha256=details["pdf_sha256"],
+                source_sha256=str(details.get("source_sha256", "")),
                 recorded_at=str(record.get("recorded_at", "")),
                 artifacts=tuple(item for item in _artifacts(record) if item.lower().endswith(".pdf")),
             )
@@ -73,13 +80,16 @@ def delivery_records(round_dir: Path) -> list[DeliveryRecord]:
             continue
         details = _details(record)
         status = "sent" if record.get("status") == "passed" else "withheld" if record.get("status") == "skipped" else ""
-        if not status:
+        on = str(details.get("on", ""))
+        sha256 = str(details.get("sha256", ""))
+        # A hand-edited or malformed record is not a statement that something reached the student.
+        if not status or not DATE_RE.match(on) or (sha256 and not SHA256_RE.match(sha256)):
             continue
         found.append(
             DeliveryRecord(
                 status=status,
-                on=str(details.get("on", "")),
-                sha256=str(details.get("sha256", "")),
+                on=on,
+                sha256=sha256,
                 artifacts=_artifacts(record),
                 reason=str(details.get("reason", "")),
                 channel=str(details.get("channel", "")),
@@ -101,13 +111,29 @@ def undelivered_renders(round_dir: Path) -> list[FinalRender]:
 
 
 def round_delivery_summary(round_dir: Path) -> str:
-    """One phrase for indexes: what the student received from this round, as far as it is recorded."""
+    """One phrase for indexes: what the student received from this round, as far as it is recorded.
+
+    Any send outweighs a withheld decision (the student has what was sent), and the latest send by
+    its date counts. When the sent render came from other Markdown than the current
+    `outputs/feedback_student.md`, the phrase says so: the student must not be held to text they
+    never received.
+    """
 
     records = delivery_records(round_dir)
+    sent = [record for record in records if record.status == "sent"]
+    if sent:
+        latest = max(sent, key=lambda record: record.on)
+        phrase = f"sent {latest.on}" + (f" ({latest.channel})" if latest.channel else "")
+        sources = {render.pdf_sha256: render.source_sha256 for render in final_renders(round_dir)}
+        source = sources.get(latest.sha256, "")
+        feedback = round_dir / FEEDBACK_REL
+        if not source:
+            phrase += "; the sent file is not tied to outputs/feedback_student.md"
+        elif feedback.is_file() and sha256_file(feedback) != source:
+            phrase += "; an earlier version than the current outputs/feedback_student.md"
+        return phrase
     if records:
-        latest = records[-1]
-        if latest.status == "sent":
-            return f"sent {latest.on}" + (f" ({latest.channel})" if latest.channel else "")
+        latest = max(records, key=lambda record: record.on)
         return f"withheld {latest.on}" + (f": {latest.reason}" if latest.reason else "")
     if final_renders(round_dir):
         return "rendered, delivery not recorded"

@@ -276,6 +276,9 @@ launchery `dist\workflow-tools\bin\<tool>.cmd` nebo
 - [Local RAG Usage](docs/local-rag-usage.md) - volitelný doplněk správce pro
   sémantické dohledání v Markdown dokumentaci, plánech, skills a case výstupech;
   pro běžnou práci s workflow není potřeba.
+- [Optional Connectors](docs/optional-connectors.md) - volitelné
+  napojení na Google Drive, Kalendář a Figmu: agent si sám stáhne pracovní
+  dokument studenta, zjistí termíny konzultací a přečte návrh ve Figmě.
 - [Profiles](profiles/README.md) - reviewer profily a soukromé lokální
   preference.
 - [Maintainer Reference](docs/maintainer-reference.md) - údržba workflow

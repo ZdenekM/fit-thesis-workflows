@@ -74,7 +74,11 @@ def load_operation_log(round_dir: Path) -> tuple[list[dict[str, Any]], list[str]
         return [], []
     records: list[dict[str, Any]] = []
     errors: list[str] = []
-    for line_no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [], [f"{OPERATION_LOG_REL.as_posix()}: unreadable: {exc}"]
+    for line_no, raw in enumerate(text.splitlines(), start=1):
         if not raw.strip():
             continue
         try:

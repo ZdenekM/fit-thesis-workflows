@@ -416,7 +416,7 @@ def test_supervisor_packets_surface_submission_bundle_visibility(tmp_path: Path)
 
 def test_supervisor_packet_includes_previous_feedback_index(tmp_path: Path) -> None:
     round_dir = make_round(tmp_path)
-    previous = round_dir.parents[0] / "round-previous" / "outputs" / "feedback_student.md"
+    previous = round_dir.parents[0] / "round-0-previous" / "outputs" / "feedback_student.md"
     previous.parent.mkdir(parents=True)
     previous.write_text("# Feedback\n", encoding="utf-8")
 
@@ -430,7 +430,7 @@ def test_supervisor_packet_includes_previous_feedback_index(tmp_path: Path) -> N
     briefing = json.loads((round_dir / COMMON_BRIEFING_REL).read_text(encoding="utf-8"))
 
     assert (
-        "round `round-previous`: `outputs/feedback_student.md` (delivery: delivery not recorded)"
+        "round `round-0-previous`: `outputs/feedback_student.md` (delivery: delivery not recorded)"
         in briefing["previous_feedback_refs"]
     )
 

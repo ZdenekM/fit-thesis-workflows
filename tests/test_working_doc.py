@@ -356,7 +356,7 @@ def test_a_broken_docx_writes_nothing(tmp_path: Path, monkeypatch) -> None:
     assert run("case-a", str(broken)) == 1
     assert not any((round_two / "inputs").iterdir())
     assert not any((round_two / "extracted").iterdir())
-    assert not any(path.name.startswith(".tmp-") for path in (round_two / "work").iterdir())
+    assert not any(path.name.startswith(".tmp-") for path in round_two.parents[1].iterdir())
 
 
 def test_the_rag_mirror_does_not_select_any_working_document_derivative(tmp_path: Path, monkeypatch) -> None:
@@ -432,7 +432,7 @@ def test_an_import_into_an_earlier_round_never_compares_with_a_later_one(tmp_pat
 def test_a_lock_left_by_a_dead_process_and_its_staging_are_cleared(tmp_path: Path, monkeypatch) -> None:
     _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
     (round_two / "work" / import_working_doc.LOCK_NAME).write_text("999999999\n", encoding="ascii")
-    leftover = round_two / "work" / f"{import_working_doc.STAGING_PREFIX}12345" / "media"
+    leftover = round_two.parents[1] / f"{import_working_doc.STAGING_PREFIX}999999999" / "media"
     leftover.mkdir(parents=True)
     (leftover / "image-01.png").write_bytes(b"old")
 
@@ -524,3 +524,29 @@ def test_a_utf16_part_and_a_corrupt_member_are_refused_cleanly(tmp_path: Path) -
     corrupt.write_bytes(bytes(data))
     with pytest.raises(WorkingDocError):
         read_working_doc(corrupt)
+
+
+def test_recheck_regressions_stay_fixed(tmp_path: Path, monkeypatch) -> None:
+    body = (
+        p("Viz [image: obrazek.png] v textu")
+        + '<w:tbl><w:commentRangeStart w:id="7"/><w:tr><w:tc>'
+        + p("buňka")
+        + '</w:tc></w:tr><w:commentRangeEnd w:id="7"/></w:tbl>'
+        + p("Konec")
+    )
+    doc = read_working_doc(build_docx(tmp_path / "a.docx", body, comments=comments_xml([("7", "V", "?", "000000D1")])))
+    markdown = render_markdown(doc, source_name="a", sha256="s", media_dir_rel="m")
+    assert "Viz [image: obrazek.png] v textu" in markdown
+    assert doc.comments[0].anchor == "buňka"
+
+    bomless = tmp_path / "utf16le.docx"
+    with zipfile.ZipFile(bomless, "w") as archive:
+        archive.writestr(
+            "word/document.xml", document(p("x")).replace('encoding="UTF-8"', 'encoding="UTF-16"').encode("utf-16-le")
+        )
+    with pytest.raises(WorkingDocError, match="UTF-16"):
+        read_working_doc(bomless)
+
+    _root, _round_one, round_two = make_case(tmp_path, monkeypatch)
+    (round_two / "work" / import_working_doc.LOCK_NAME).write_text("9" * 40 + "\n", encoding="ascii")
+    assert run("case-a", str(docx_v1(tmp_path))) == 1  # an absurd PID is not proof the owner is gone

@@ -35,7 +35,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pdf-sha256", help="a logged final render's digest (12+ hex characters suffice)")
     parser.add_argument("--date", help="when it was sent or the decision was made, YYYY-MM-DD; default: today")
     parser.add_argument("--channel", default="", help="how it was sent, e.g. email or discord")
-    parser.add_argument("--withheld", metavar="REASON", help="record that this round's feedback is not being sent")
+    parser.add_argument(
+        "--withheld",
+        metavar="REASON",
+        help=(
+            "record that this round's feedback is not being sent; with --pdf-sha256 or --artifact the "
+            "decision names that render, otherwise it covers the round without one"
+        ),
+    )
     parser.add_argument("--actor", default=os.environ.get("USER", "operator"))
     return parser
 
@@ -45,7 +52,7 @@ def artifact_target(round_dir: Path, raw: str) -> tuple[str, str]:
     if relative.is_absolute() or ".." in relative.parts or not relative.parts or relative.parts[0] != "outputs":
         raise ValueError(f"--artifact must be a path under the round's outputs/: {raw}")
     path = round_dir / relative
-    if contained_write_errors(round_dir, [path]) or not path.is_file():
+    if contained_write_errors(round_dir / "outputs", [path]) or not path.is_file():
         raise ValueError(f"--artifact is not a file inside the round's outputs/: {raw}")
     return relative.as_posix(), sha256_file(path)
 
@@ -57,9 +64,14 @@ def digest_target(round_dir: Path, prefix: str) -> tuple[str, str]:
     if len(matches) != 1:
         raise ValueError(f"--pdf-sha256 {prefix} matches {len(matches)} logged final renders of this round")
     render = next(iter(matches.values()))
-    existing = [item for item in render.artifacts if (round_dir / item).is_file()]
-    current = [item for item in existing if sha256_file(round_dir / item) == render.pdf_sha256]
-    return (current or list(render.artifacts) or [""])[-1], render.pdf_sha256
+    # Name a file only while it still holds the sent bytes; a rerender may have replaced it, and the
+    # digest stays the authority.
+    current = [
+        item
+        for item in render.artifacts
+        if (round_dir / item).is_file() and sha256_file(round_dir / item) == render.pdf_sha256
+    ]
+    return (current[-1] if current else ""), render.pdf_sha256
 
 
 def default_target(round_dir: Path) -> tuple[str, str]:

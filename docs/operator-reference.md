@@ -262,7 +262,7 @@ scripts/mark-sent <case-id> [round-id] --withheld "<proč se nic neposílá>"
 Bez voleb příkaz označí jediné finální vysázení roundu, které ještě nemá záznam;
 když jich je víc, vypíše jejich hashe a nechá vás vybrat. Záznam jde do
 `work/operation_log.jsonl` a váže se k hashi PDF, takže pozdější přesázení ho
-nepřepíše. `--withheld` zapíše rozhodnutí nic neposílat i bez PDF. `case-doctor`
+nepřepíše. `--withheld` zapíše rozhodnutí nic neposílat i bez PDF; spolu s `--pdf-sha256` označí konkrétní vysázení jako záměrně neodeslané. `case-doctor`
 v sekci Student Delivery ukazuje stav všech roundů případu a index předchozích
 zpětných vazeb u každé uvádí, zda ji student dostal; rounds z doby před tímto
 příkazem mají stav „not recorded“, tedy neznámý.

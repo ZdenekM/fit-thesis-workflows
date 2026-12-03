@@ -9,6 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from thesis_review_workflow.cases import previous_round_ids
 from thesis_review_workflow.claim_review_basis import CLAIM_REVIEW_BASIS_REL, validate_claim_review_basis_payload
 from thesis_review_workflow.code_workspace import code_workspace_holds_code
 from thesis_review_workflow.commands import repo_command_environment, resolve_repo_command
@@ -706,17 +707,16 @@ def previous_feedback_index(round_dir: Path, *, limit: int = 8) -> list[str]:
     if not rounds_dir.is_dir():
         return []
     entries: list[str] = []
-    for candidate in sorted(rounds_dir.iterdir()):
-        if candidate.name == current_round:
-            continue
+    # Only earlier rounds, the most recent first: a later round's feedback is not feedback the
+    # student had before this one. Order is the documented lexical round order.
+    for name in previous_round_ids(case_dir, current_round)[:limit]:
+        candidate = rounds_dir / name
         feedback = candidate / "outputs" / "feedback_student.md"
         if feedback.is_file():
             entries.append(
                 f"round `{candidate.name}`: `outputs/feedback_student.md` "
                 f"(delivery: {round_delivery_summary(candidate)})"
             )
-        if len(entries) >= limit:
-            break
     return entries
 
 

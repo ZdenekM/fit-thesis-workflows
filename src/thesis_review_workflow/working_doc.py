@@ -40,6 +40,11 @@ MAX_XML_PART_BYTES = 64 * 1024 * 1024
 MAX_DIFF_LINES_PER_SECTION = 80
 MAX_DIFF_LINES_TOTAL = 800
 MAX_ANCHOR_CHARS = 400
+# Image references travel through the text between two private-use characters, which the reader
+# strips from the document's own text, so a student's literal "[image: x]" stays their words.
+IMAGE_OPEN = "\ue000"
+IMAGE_CLOSE = "\ue001"
+IMAGE_MARK_RE = re.compile(f"{IMAGE_OPEN}([^{IMAGE_CLOSE}]*){IMAGE_CLOSE}")
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg", ".emf", ".wmf"}
 ZIP_READ_ERRORS = (zipfile.BadZipFile, zlib.error, RuntimeError, OSError, EOFError, NotImplementedError)
 # Elements that carry no document text of their own; everything else is searched for text, so
@@ -157,8 +162,8 @@ class _Package:
             data.decode("utf-8")
         except UnicodeDecodeError as exc:
             raise WorkingDocError(f"part {name} is not UTF-8; refusing to parse it") from exc
-        if FORBIDDEN_XML_RE.search(data):
-            raise WorkingDocError(f"part {name} declares a DOCTYPE or ENTITY; refusing to parse it")
+        if b"\x00" in data or FORBIDDEN_XML_RE.search(data):
+            raise WorkingDocError(f"part {name} declares a DOCTYPE or ENTITY, or is UTF-16; refusing to parse it")
         try:
             return ElementTree.fromstring(data)
         except ElementTree.ParseError as exc:
@@ -248,7 +253,7 @@ class _BodyReader:
                 refs.append(target)
                 if target not in self.media_refs:
                     self.media_refs.append(target)
-        return "".join(f"[image: {target}]" for target in refs)
+        return "".join(f"{IMAGE_OPEN}{target}{IMAGE_CLOSE}" for target in refs)
 
     def _range_marker(self, element: ElementTree.Element) -> bool:
         tag = element.tag
@@ -308,7 +313,7 @@ class _BodyReader:
         for child in run:
             tag = child.tag
             if tag in (_w("t"), _w("delText")):
-                out.append(child.text or "")
+                out.append((child.text or "").replace(IMAGE_OPEN, "").replace(IMAGE_CLOSE, ""))
             elif tag == _w("tab"):
                 out.append("\t")
             elif tag in (_w("br"), _w("cr")):
@@ -353,9 +358,13 @@ class _BodyReader:
 
     def table(self, table: ElementTree.Element) -> Block | None:
         rows: list[list[str]] = []
-        for row in table.findall(_w("tr")):
+        for row in table:
+            if self._range_marker(row) or row.tag != _w("tr"):
+                continue
             cells: list[str] = []
-            for cell in row.findall(_w("tc")):
+            for cell in row:
+                if self._range_marker(cell) or cell.tag != _w("tc"):
+                    continue
                 parts = [block.text for block in self.blocks(cell) if block.text]
                 cells.append(_squash(" / ".join(parts)).replace("|", "\\|"))
             if any(cells):
@@ -416,9 +425,16 @@ def _alternate(element: ElementTree.Element) -> ElementTree.Element | None:
 
 
 def _paragraphs_text(element: ElementTree.Element) -> str:
+    """Plain text of every paragraph below `element`; deleted text is marked, not merged."""
+
     paragraphs = []
     for paragraph in element.iter(_w("p")):
-        texts = [node.text or "" for node in paragraph.iter() if node.tag in (_w("t"), _w("delText"))]
+        texts = []
+        for node in paragraph.iter():
+            if node.tag == _w("t"):
+                texts.append(node.text or "")
+            elif node.tag == _w("delText") and node.text:
+                texts.append(f"{{-{node.text}-}}")
         joined = _squash("".join(texts))
         if joined:
             paragraphs.append(joined)
@@ -503,10 +519,8 @@ def read_working_doc(path: Path) -> WorkingDoc:
         blocks = [
             Block(
                 block.kind,
-                re.sub(
-                    r"\[image: ([^\]]*)\]",
-                    lambda match: f"[image: {names.get(match.group(1), 'missing')}]",
-                    block.text,
+                IMAGE_MARK_RE.sub(
+                    lambda match: f"{IMAGE_OPEN}{names.get(match.group(1), '')}{IMAGE_CLOSE}", block.text
                 ),
                 block.level,
             )
@@ -559,10 +573,14 @@ def _footnotes(package: _Package) -> list[tuple[str, str]]:
 # -- rendering --------------------------------------------------------------------------------
 
 
+def _image_markdown(name: str, media_prefix: str) -> str:
+    return f"![{name}]({media_prefix}/{name})" if name else "[image missing from the package]"
+
+
 def _block_markdown(block: Block, media_prefix: str) -> str:
     text = block.text
     if media_prefix:
-        text = re.sub(r"\[image: ([^\]]+)\]", lambda m: f"![{m.group(1)}]({media_prefix}/{m.group(1)})", text)
+        text = IMAGE_MARK_RE.sub(lambda m: _image_markdown(m.group(1), media_prefix), text)
     if block.kind == "heading":
         return "#" * min(block.level + 1, 6) + " " + text
     if block.kind == "list":
@@ -639,11 +657,7 @@ def sections(doc: WorkingDoc) -> dict[str, list[str]]:
     by_name = {item.file_name: item.sha256[:12] for item in doc.media}
 
     def stable(line: str) -> str:
-        return re.sub(
-            r"\[image: ([^\]]+)\]",
-            lambda match: f"[image sha256:{by_name.get(match.group(1), match.group(1))}]",
-            line,
-        )
+        return IMAGE_MARK_RE.sub(lambda match: f"[image sha256:{by_name.get(match.group(1), 'missing')}]", line)
 
     result: dict[str, list[str]] = {}
     stack: list[tuple[int, str]] = []

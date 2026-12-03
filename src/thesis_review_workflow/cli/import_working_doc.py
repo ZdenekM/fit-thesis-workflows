@@ -224,11 +224,36 @@ def prune_older_media(extracted_dir: Path, keep: str) -> tuple[list[str], list[s
     return removed, failed
 
 
-def sweep_stale_staging(work_dir: Path) -> None:
-    """Remove staging left by a killed import; it holds images that would count as media evidence."""
+def owner_gone(path: Path, pid_text: str) -> bool:
+    """True when the process that owns a lock or staging directory has certainly ended.
 
-    for path in work_dir.glob(f"{STAGING_PREFIX}*"):
-        if path.is_dir() and not path.is_symlink():
+    POSIX asks the process table. On Windows `os.kill(pid, 0)` terminates the process instead of
+    probing it, so there, and for a recycled or unreadable PID, only age decides: an import takes
+    seconds, so anything older than STALE_LOCK_SECONDS is abandoned.
+    """
+
+    try:
+        age = time.time() - path.stat().st_mtime
+    except OSError:
+        return False
+    if age > STALE_LOCK_SECONDS:
+        return True
+    if os.name != "posix" or not pid_text.isdigit():
+        return False
+    try:
+        os.kill(int(pid_text), 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OverflowError, ValueError, OSError):
+        return False
+    return False
+
+
+def sweep_stale_staging(case_dir: Path) -> None:
+    """Remove staging a killed import left behind in the case directory."""
+
+    for path in case_dir.glob(f"{STAGING_PREFIX}*"):
+        if path.is_dir() and not path.is_symlink() and owner_gone(path, path.name.removeprefix(STAGING_PREFIX)):
             shutil.rmtree(path, ignore_errors=True)
 
 
@@ -244,9 +269,11 @@ def run_import(
     actor: str,
 ) -> list[str]:
     round_dir = case_dir / "rounds" / round_id
-    work_dir = round_dir / "work"
     extracted_dir = round_dir / "extracted"
-    staging = work_dir / f"{STAGING_PREFIX}{os.getpid()}"
+    # Staging sits in the case directory, outside every round: nothing there counts as a round's
+    # evidence even if a killed import leaves it behind, and it is on the same filesystem as the
+    # round, so publishing is a rename.
+    staging = case_dir / f"{STAGING_PREFIX}{os.getpid()}"
     fixed = [
         staging,
         extracted_dir,
@@ -258,7 +285,7 @@ def run_import(
     if errors:
         raise ValueError("\n".join(errors))
     records = load_records(round_dir)
-    sweep_stale_staging(work_dir)
+    sweep_stale_staging(case_dir)
     staging.mkdir(parents=True)
     pruned: list[str] = []
     unpruned: list[str] = []
@@ -367,40 +394,45 @@ def run_import(
 def acquire_lock(lock: Path) -> str:
     """Create the round's import lock, breaking one whose owner is gone; '' on success."""
 
-    for _attempt in range(2):
+    for _attempt in range(3):
         try:
             descriptor = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            if lock_is_stale(lock):
-                lock.unlink(missing_ok=True)
+            try:
+                owner = lock.read_text(encoding="ascii", errors="replace").strip()
+            except OSError:
+                owner = ""
+            if owner_gone(lock, owner):
+                # Break it by renaming to a name only this process uses: of two importers that both
+                # judged it stale, only one rename succeeds, so neither removes the other's lock.
+                moved = lock.with_name(f"{lock.name}.stale-{os.getpid()}")
+                try:
+                    os.replace(lock, moved)
+                except FileNotFoundError:
+                    continue
+                try:
+                    taken = moved.read_text(encoding="ascii", errors="replace").strip()
+                except OSError:
+                    taken = owner
+                if taken != owner:
+                    # Another importer broke the stale lock first and this rename took its fresh
+                    # one: give it back and stand aside.
+                    try:
+                        os.link(moved, lock)
+                    except OSError:
+                        pass
+                    moved.unlink(missing_ok=True)
+                    return f"another import-working-doc is running in this round ({lock.name}); wait for it"
+                moved.unlink(missing_ok=True)
                 continue
-            return f"another import-working-doc is running in this round ({lock.name}); wait for it"
+            return (
+                f"another import-working-doc is running in this round ({lock.name}); wait for it, or, "
+                f"if none is running, delete {lock}"
+            )
         os.write(descriptor, f"{os.getpid()}\n".encode("ascii"))
         os.close(descriptor)
         return ""
-    return f"could not take the import lock {lock}"
-
-
-def lock_is_stale(lock: Path) -> bool:
-    """A lock is stale when its process is gone, or, where that cannot be asked safely, when it is old.
-
-    On Windows `os.kill(pid, 0)` terminates the process instead of probing it, so only age decides.
-    """
-
-    try:
-        age = time.time() - lock.stat().st_mtime
-        raw = lock.read_text(encoding="ascii").strip()
-    except OSError:
-        return False
-    if os.name == "posix" and raw.isdigit():
-        try:
-            os.kill(int(raw), 0)
-        except ProcessLookupError:
-            return True
-        except PermissionError:
-            return False
-        return False
-    return age > STALE_LOCK_SECONDS
+    return f"could not take the import lock {lock}; delete it if no import is running"
 
 
 def main(argv: list[str]) -> int:
