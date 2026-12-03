@@ -57,6 +57,7 @@ from thesis_review_workflow.report_calibration import (
 from thesis_review_workflow.review_approvals import is_review_approval_path, validate_review_approval_artifact
 from thesis_review_workflow.review_delta import is_review_delta_artifact, validate_review_delta_record
 from thesis_review_workflow.review_packets import (
+    ATTESTED_SCOPES,
     COMMON_BRIEFING_REL,
     COMMON_BRIEFING_SCHEMA_VERSION,
     validate_common_briefing_payload,
@@ -391,6 +392,7 @@ def validate_supporting_work_artifacts(
     case_id: str | None = None,
     round_id: str | None = None,
     attested_hashes: dict[str, str] | None = None,
+    attested_scopes: frozenset[str] = ATTESTED_SCOPES,
 ) -> list[str]:
     if not isinstance(records, list):
         return []
@@ -416,7 +418,15 @@ def validate_supporting_work_artifacts(
         expected_schemas = KNOWN_JSON_ARTIFACT_SCHEMAS.get(rel_path)
         if expected_schemas:
             validate_json_work_artifact(
-                path, rel_path, expected_schemas, round_dir, case_id, round_id, errors, attested_hashes=attested_hashes
+                path,
+                rel_path,
+                expected_schemas,
+                round_dir,
+                case_id,
+                round_id,
+                errors,
+                attested_hashes=attested_hashes,
+                attested_scopes=attested_scopes,
             )
         elif is_review_approval_path(rel_path):
             errors.extend(
@@ -512,6 +522,7 @@ def validate_json_work_artifact(
     errors: list[str],
     *,
     attested_hashes: dict[str, str] | None = None,
+    attested_scopes: frozenset[str] = ATTESTED_SCOPES,
 ) -> None:
     try:
         loaded = json.loads(path.read_text(encoding="utf-8"))
@@ -558,6 +569,7 @@ def validate_json_work_artifact(
                 case_id=case_id,
                 round_id=round_id,
                 attested_hashes=attested_hashes,
+                attested_scopes=attested_scopes,
             )
         )
     elif rel_path == EVIDENCE_CAPSULES_REL:

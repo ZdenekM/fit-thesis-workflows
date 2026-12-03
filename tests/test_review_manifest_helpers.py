@@ -3,7 +3,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from thesis_review_workflow.agent_coverage import COVERAGE_REL, build_coverage, validate_coverage
 from thesis_review_workflow.claim_review_basis import CLAIM_REVIEW_BASIS_REL, CLAIM_REVIEW_BASIS_SCHEMA
 from thesis_review_workflow.cli import check_review_manifest, init_review_manifest, register_review_artifact
@@ -24,6 +23,8 @@ from thesis_review_workflow.cli.init_review_manifest import (
     workflow_checker_version,
 )
 from thesis_review_workflow.cli.review_round_closeout import append_closeout_trace
+from thesis_review_workflow.delivery import DELIVERY_OPERATION
+from thesis_review_workflow.operation_log import append_operation
 from thesis_review_workflow.review_delta import build_review_delta_payload, review_delta_record_rel
 from thesis_review_workflow.review_manifest import (
     REUSE_INDEX_REL,
@@ -1352,7 +1353,9 @@ def _register_revision_diff_without_feeds(round_dir: Path) -> dict:
     assert manifest["artifacts"][0]["review_scope"] == "internal_only"
     assert manifest["artifacts"][0]["independent_review"]["covered_by_artifact"] == ""
     # The summary is bound to the content at registration, before any rebuild.
-    assert manifest["artifacts"][0]["independent_review"]["evidence_hash"] == manifest["artifacts"][0]["artifact_sha256"]
+    assert (
+        manifest["artifacts"][0]["independent_review"]["evidence_hash"] == manifest["artifacts"][0]["artifact_sha256"]
+    )
     return manifest
 
 
@@ -3876,6 +3879,19 @@ def write_feedback_test_trace(round_dir: Path, state: str) -> None:
         status=state if state in {"started", "failed"} else "passed",
         command="review-round-closeout",
     )
+    if state == "closed":
+        # mark-sent after the closeout: the delivered round is judged by the whole attestation.
+        append_operation(
+            round_dir,
+            case_id="case-a",
+            round_id="round-a",
+            operation=DELIVERY_OPERATION,
+            status="passed",
+            actor="operator",
+            summary="Sent to the student.",
+            command="mark-sent",
+            details={"on": "2026-12-03"},
+        )
     if state in {"later_event", "legacy_pass"}:
         path = round_dir / REVIEW_RUN_TRACE_REL
         trace = json.loads(path.read_text(encoding="utf-8"))
@@ -3958,31 +3974,33 @@ STALE_READY_DEPENDENCY = "helper_checks check-supervisor-ready: dependency_sha25
 
 
 @pytest.mark.parametrize(
-    ("feedback_manifest", "closed"),
+    ("feedback_manifest", "mode"),
     [
-        ("closed", True),
-        ("no_trace", False),
-        ("started", False),
-        ("failed", False),
-        ("later_event", False),
-        ("legacy_pass", False),
-        ("opponent_materials", False),
-        ("supervisor_report", False),
+        ("closed", "delivered"),
+        ("undelivered", "undelivered"),
+        ("no_trace", "open"),
+        ("started", "open"),
+        ("failed", "open"),
+        ("later_event", "open"),
+        ("legacy_pass", "open"),
+        ("opponent_materials", "open"),
+        ("supervisor_report", "open"),
     ],
     indirect=["feedback_manifest"],
 )
-def test_feedback_manifest_context_edits(feedback_manifest: Path, closed: bool, capsys) -> None:
+def test_feedback_manifest_context_edits(feedback_manifest: Path, mode: str, capsys) -> None:
     round_dir = feedback_manifest
     case_dir = round_dir.parents[1]
     root = round_dir.parents[3]
     result, baseline = check_feedback_manifest(capsys)
     assert result == 0, baseline
-    if closed:
-        trace = json.loads((round_dir / REVIEW_RUN_TRACE_REL).read_text(encoding="utf-8"))
-        assert len(baseline) == 1 and baseline[0].startswith("WARNING: ")
-        assert trace["events"][-1]["completed_at"] in baseline[0]
+    closed_notes = [line for line in baseline if line.startswith("WARNING: closed ")]
+    if mode == "open":
+        assert closed_notes == []
     else:
-        assert baseline == []
+        trace = json.loads((round_dir / REVIEW_RUN_TRACE_REL).read_text(encoding="utf-8"))
+        assert len(closed_notes) == 1 and trace["events"][-1]["completed_at"] in closed_notes[0]
+        assert ("without a recorded delivery" in closed_notes[0]) == (mode == "undelivered")
 
     briefing = "work/common_briefing.json: "
     (case_dir / "rounds/round-b").mkdir()
@@ -4021,13 +4039,16 @@ def test_feedback_manifest_context_edits(feedback_manifest: Path, closed: bool, 
             ["helper_checks check-supervisor-ready: checker_version is stale"],
         ),
     ]
+    log = round_dir / "work/operation_log.jsonl"
     for path, content, strict_errors in edits:
         original = path.read_bytes() if path.is_file() else None
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content + "\n", encoding="utf-8")
+        # The log is appended to, as render-feedback and mark-sent do; other files are rewritten.
+        with path.open("a" if path == log else "w", encoding="utf-8") as handle:
+            handle.write(content + "\n")
         result, diagnostics = check_feedback_manifest(capsys)
-        if closed:
-            # Keep the delivery log and case edits in place as the round advances.
+        if mode == "delivered" or (mode == "undelivered" and path == log):
+            # Keep the log and case edits in place as the round advances.
             assert (result, diagnostics) == (0, baseline), path
             continue
         assert result == 1, path
@@ -4077,3 +4098,23 @@ def test_closed_feedback_manifest_requires_recorded_context_to_match_attestation
     path.write_text(json.dumps(manifest), encoding="utf-8")
     result, diagnostics = check_feedback_manifest(capsys)
     assert result == 1 and f"ERROR: helper_checks check-supervisor-ready: {field} is stale" in diagnostics
+
+
+def test_attested_keys_cover_the_briefing_and_feedback_helper_context(tmp_path: Path) -> None:
+    # A context input added to the briefing or to a feedback helper but not to the attestation
+    # would be judged strictly forever; this pins the three lists together.
+    from thesis_review_workflow.review_materiality import ATTESTED_DEPENDENCY_KEYS
+    from thesis_review_workflow.review_packets import ATTESTED_BRIEFING_FIELDS
+
+    briefing_keys = {f"{scope}:{path}" for _field, scope, paths in ATTESTED_BRIEFING_FIELDS for path in paths}
+    assert briefing_keys <= set(ATTESTED_DEPENDENCY_KEYS)
+    root = tmp_path / "repo"
+    round_dir = root / "cases/case-a/rounds/round-a"
+    for key in ATTESTED_DEPENDENCY_KEYS:
+        scope, rel_path = key.split(":", 1)
+        base = {"case": round_dir.parents[1], "repo": root, "round": round_dir}[scope]
+        (base / rel_path).parent.mkdir(parents=True, exist_ok=True)
+        (base / rel_path).write_text(key + "\n", encoding="utf-8")
+    for check in ("check-supervisor-ready", "check-feedback-language", "check-feedback-output"):
+        external = {key for key in helper_dependency_hashes(round_dir, check) if key.startswith(("case:", "repo:"))}
+        assert external <= set(ATTESTED_DEPENDENCY_KEYS), check

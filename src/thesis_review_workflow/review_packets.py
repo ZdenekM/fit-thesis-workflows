@@ -60,6 +60,8 @@ MECHANICAL_MODEL = "gpt-6-luna"
 MECHANICAL_REASONING = "high"
 
 CASE_INPUTS = ("case.md",)
+# Scopes of the closeout attestation a briefing check may judge by the attested record.
+ATTESTED_SCOPES = frozenset({"case", "repo", "round"})
 PROFILE_INPUTS = (
     "profiles/default.md",
     "profiles/local/default.md",
@@ -853,6 +855,7 @@ def validate_common_briefing_payload(
     case_id: str | None = None,
     round_id: str | None = None,
     attested_hashes: dict[str, str] | None = None,
+    attested_scopes: frozenset[str] = ATTESTED_SCOPES,
 ) -> list[str]:
     errors: list[str] = []
     if not isinstance(loaded, dict):
@@ -883,14 +886,7 @@ def validate_common_briefing_payload(
         "limitations",
     ):
         _validate_string_list_field(loaded, field, f"{rel_path}: {field}", errors)
-    attested_records: dict[str, dict[str, str | None]] = {}
-    if attested_hashes is not None:
-        log_path = OPERATION_LOG_REL.as_posix()
-        attested_records = {
-            "common_inputs": {path: attested_hashes.get(f"case:{path}") for path in CASE_INPUTS},
-            "reviewer_profile_inputs": {path: attested_hashes.get(f"repo:{path}") for path in PROFILE_INPUTS},
-            "report_calibration_sources": {log_path: attested_hashes.get(f"round:{log_path}")},
-        }
+    attested_records = _attested_briefing_records(attested_hashes, attested_scopes)
     for field, base in (
         ("common_inputs", round_dir.parents[1] if round_dir is not None else None),
         ("reviewer_profile_inputs", round_dir.parents[3] if round_dir is not None else None),
@@ -907,9 +903,33 @@ def validate_common_briefing_payload(
         _validate_report_calibration_absent(loaded, rel_path, errors)
     else:
         _validate_report_calibration_source_records(
-            loaded.get("report_calibration_sources"), rel_path, round_dir, errors, attested_hashes=attested_hashes
+            loaded.get("report_calibration_sources"),
+            rel_path,
+            round_dir,
+            errors,
+            attested_log=attested_records.get("report_calibration_sources"),
         )
     return errors
+
+
+ATTESTED_BRIEFING_FIELDS = (
+    ("common_inputs", "case", CASE_INPUTS),
+    ("reviewer_profile_inputs", "repo", PROFILE_INPUTS),
+    ("report_calibration_sources", "round", (OPERATION_LOG_REL.as_posix(),)),
+)
+
+
+def _attested_briefing_records(
+    attested_hashes: dict[str, str] | None, attested_scopes: frozenset[str]
+) -> dict[str, dict[str, str | None]]:
+    """Map the closeout's attested dependency keys onto briefing record paths, per judged scope."""
+    if attested_hashes is None:
+        return {}
+    return {
+        field: {path: attested_hashes.get(f"{scope}:{path}") for path in paths}
+        for field, scope, paths in ATTESTED_BRIEFING_FIELDS
+        if scope in attested_scopes
+    }
 
 
 def _validate_string_list_field(loaded: dict[str, object], field: str, prefix: str, errors: list[str]) -> None:
@@ -944,23 +964,38 @@ def _validate_record_list(
         if digest is not None and (not isinstance(digest, str) or not SHA256_RE.fullmatch(digest)):
             errors.append(f"{item_prefix}: sha256 must be a 64-character hex string when present")
         if path_value in attested_records:
-            expected = attested_records[path_value]
-            if digest != expected or (status == "missing") != (expected is None):
-                errors.append(f"{item_prefix}: record differs from attested context for {path_value}")
-            continue
-        if base_dir is None:
-            continue
-        target = base_dir / path_value
-        if status == "missing" and digest is not None:
-            errors.append(f"{item_prefix}: missing records must not include sha256")
-        elif status in {"present", "current"} and not target.is_file():
-            errors.append(f"{item_prefix}: {status} records must point to an existing file")
-        elif target.is_file():
-            current = sha256_file(target)
-            if digest is None:
-                errors.append(f"{item_prefix}: existing file records must include sha256")
-            elif current != digest:
-                errors.append(f"{item_prefix}: sha256 is stale for {path_value}")
+            _check_record_against_attestation(item_prefix, path_value, status, digest, attested_records, errors)
+        elif base_dir is not None:
+            _check_record_against_disk(item_prefix, path_value, status, digest, base_dir, errors)
+
+
+def _check_record_against_attestation(
+    item_prefix: str,
+    path_value: str,
+    status: object,
+    digest: object,
+    attested_records: dict[str, str | None],
+    errors: list[str],
+) -> None:
+    expected = attested_records[path_value]
+    if digest != expected or (status == "missing") != (expected is None):
+        errors.append(f"{item_prefix}: record differs from attested context for {path_value}")
+
+
+def _check_record_against_disk(
+    item_prefix: str, path_value: str, status: object, digest: object, base_dir: Path, errors: list[str]
+) -> None:
+    target = base_dir / path_value
+    if status == "missing" and digest is not None:
+        errors.append(f"{item_prefix}: missing records must not include sha256")
+    elif status in {"present", "current"} and not target.is_file():
+        errors.append(f"{item_prefix}: {status} records must point to an existing file")
+    elif target.is_file():
+        current = sha256_file(target)
+        if digest is None:
+            errors.append(f"{item_prefix}: existing file records must include sha256")
+        elif current != digest:
+            errors.append(f"{item_prefix}: sha256 is stale for {path_value}")
 
 
 def _validate_report_calibration_source_records(
@@ -969,7 +1004,7 @@ def _validate_report_calibration_source_records(
     round_dir: Path | None,
     errors: list[str],
     *,
-    attested_hashes: dict[str, str] | None,
+    attested_log: dict[str, str | None] | None,
 ) -> None:
     if not isinstance(value, list):
         return
@@ -982,7 +1017,7 @@ def _validate_report_calibration_source_records(
         if not isinstance(path_value, str):
             continue
         # The generated briefing includes a missing placeholder even when there was no log.
-        if attested_hashes is not None and path_value == log_path and item.get("status") == "missing":
+        if attested_log is not None and path_value == log_path and item.get("status") == "missing":
             continue
         actual_paths.add(path_value)
         if isinstance(path_value, str) and not is_report_calibration_source_path(path_value):
@@ -993,8 +1028,9 @@ def _validate_report_calibration_source_records(
     if round_dir is None:
         return
     expected_paths = set(report_calibration_source_paths(round_dir))
-    if attested_hashes is not None:
-        if f"round:{log_path}" in attested_hashes:
+    if attested_log is not None:
+        # The log's presence is judged as attested at closeout, not as it is on disk now.
+        if attested_log.get(log_path) is not None:
             expected_paths.add(log_path)
         else:
             expected_paths.discard(log_path)

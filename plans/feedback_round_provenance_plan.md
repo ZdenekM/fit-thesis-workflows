@@ -140,6 +140,10 @@ Definitions:
 - Closed round: the trace's `profile_id` is `supervisor_feedback` and its last event is a
   `closeout` event with status `passed` that carries an attested context. Other profiles, older
   closed rounds without the record, and a passed event followed by any later event stay open.
+- Delivered closed round: a closed round whose operation log holds a `mark-sent` delivery or
+  withheld decision (`delivery.py::delivery_records`). A closed round judges only the operation-log
+  record by the attestation (`render-feedback` appends to it before sending); a delivered one
+  judges the whole attested context, so pre-send drift is still reported.
 - Closed-round judgement, requested explicitly by `check-review-manifest` only, per key: helper-check
   `checker_version` and each recorded `case:`/`repo:` dependency key must equal the attested value
   (absent equals absent); the briefing's `common_inputs`, `reviewer_profile_inputs` and
@@ -300,6 +304,20 @@ Serves: Decision Log F1.
   - (c) profile edit and checker change labelled derived, not measured.
   - Narrow re-check: no (a), two (b) under-specifications (operation-log presence; per-key
     comparison with prefix mapping) fixed in the charter.
+- 2026-12-03, Slice 4 internal round (2 Sonnet subagents, correctness and approach; Codex drafted
+  the code, so this is the independent review; maintainer artifact
+  `.ai/local/review-provenance-slice4-internal.md`). Accepted and fixed:
+  - relaxing from closeout on hid pre-send case/profile drift: whole-context judgement only after a
+    recorded delivery, operation log from closeout on (`cli/check_review_manifest.py::closed_round_judgement`);
+  - deleted P0 item left the three older sent rounds unowned: narrower TODO item kept;
+  - key lists could drift apart: `review_packets.py::ATTESTED_BRIEFING_FIELDS` plus an alignment test;
+  - `_validate_record_list` complexity: attestation and disk checks split into two helpers;
+  - warning names the attested checker version; `parents` guard; docs say unattested keys and
+    re-run refresh tools stay strict, and start from what closeout records.
+  Accepted as residual: attested checker version means later validator rules for recorded helper
+  checks do not re-apply to delivered rounds (charter out of scope). Kept: cumulative edits in the
+  closed test (realistic order); the attested-log-edit case is covered at unit level in
+  `tests/test_work_artifacts.py`. Noted: trace-validator `isinstance` guards are part of the slice.
 
 ## Final Audit
 

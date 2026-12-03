@@ -28,6 +28,7 @@ from thesis_review_workflow.cli.context import (
     validate_id,
 )
 from thesis_review_workflow.commands import repo_command_environment, resolve_repo_command
+from thesis_review_workflow.delivery import delivery_records
 from thesis_review_workflow.helper_checks import helper_check_id_error
 from thesis_review_workflow.literature_source_acquisition import SOURCE_ACQUISITION_REL
 from thesis_review_workflow.opponent_calibration import calibration_profile_check_targets
@@ -49,6 +50,7 @@ from thesis_review_workflow.review_materiality import (
     closed_round_context_from_trace,
     validate_materiality_workflow_limitations,
 )
+from thesis_review_workflow.review_packets import ATTESTED_SCOPES
 from thesis_review_workflow.supervisor_report_calibration import supervisor_report_calibration_profile_check_targets
 from thesis_review_workflow.theses_checker_summary import THESES_CHECKER_SUMMARY_REL, round_uses_theses_checker_summary
 from thesis_review_workflow.theses_similarity import theses_similarity_check_targets, theses_similarity_evidence_present
@@ -908,6 +910,36 @@ def check_artifacts(
     return manifest_paths
 
 
+def closed_round_judgement(
+    round_dir: Path, warnings: list[str]
+) -> tuple[AttestedContext | None, dict[str, str] | None, frozenset[str]]:
+    """Decide which context a closed supervisor-feedback round is judged by.
+
+    From the passed closeout on, the operation log (which render-feedback and mark-sent append to)
+    is judged as attested. Case, profile, deadline and checker context is judged as attested only
+    once a delivery or withheld decision is recorded; before that, drift is still reported.
+    """
+    context = closed_round_context_from_trace(round_dir)
+    if context is None:
+        return None, None, ATTESTED_SCOPES
+    attested: AttestedContext = {
+        "checker_version": context["checker_version"],
+        "dependency_sha256": context["dependency_sha256"],
+    }
+    if delivery_records(round_dir):
+        warnings.append(
+            f"closed and delivered supervisor-feedback round: case, profile, deadline, operation-log and "
+            f"checker context judged as attested at closeout {context['completed_at']} "
+            f"(checker {context['checker_version'][:12]})"
+        )
+        return attested, context["dependency_sha256"], ATTESTED_SCOPES
+    warnings.append(
+        f"closed supervisor-feedback round without a recorded delivery: only the operation log is judged as "
+        f"attested at closeout {context['completed_at']}; case, profile and checker context against current files"
+    )
+    return None, context["dependency_sha256"], frozenset({"round"})
+
+
 def check_manifest(
     manifest: dict[str, Any],
     case_id: str,
@@ -918,9 +950,7 @@ def check_manifest(
     errors: list[str],
     warnings: list[str],
 ) -> None:
-    context = closed_round_context_from_trace(round_dir)
-    if context is not None:
-        warnings.append(f"Using supervisor-feedback context attested at closeout on {context['completed_at']}")
+    helper_context, attested_hashes, attested_scopes = closed_round_judgement(round_dir, warnings)
     if manifest.get("schema_version") != SCHEMA_VERSION:
         errors.append(f"wrong schema_version: expected {SCHEMA_VERSION}")
     if manifest.get("case_id") != case_id:
@@ -943,7 +973,8 @@ def check_manifest(
                 round_dir,
                 case_id=case_id,
                 round_id=round_id,
-                attested_hashes=context["dependency_sha256"] if context is not None else None,
+                attested_hashes=attested_hashes,
+                attested_scopes=attested_scopes,
             )
         )
 
@@ -961,7 +992,7 @@ def check_manifest(
         require_complete,
         errors,
         warnings,
-        attested_context=context,
+        attested_context=helper_context,
     )
     check_agent_coverage_gate(root, case_id, round_id, round_dir, manifest, require_complete, errors)
 

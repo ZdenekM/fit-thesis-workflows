@@ -107,7 +107,23 @@ recovery command before detailed helper transcripts. Helper interruptions clean
 up the active child process tree through POSIX process groups or native Windows
 process-tree termination; do not rely on WSL-only shutdown assumptions.
 
-When the last trace event is a passed `supervisor_feedback` closeout with an attested context, `check-review-manifest` reports the closeout time and checks helper versions and dependencies against the recorded checker version, case metadata, current-round pointer, reviewer profiles and supervisor deadlines. The common briefing uses the attested case and profile hashes and the operation log's hash or absence at closeout. Round-owned outputs, drafts, review records, approvals, evidence, helper targets and round-scoped helper dependencies still have to match disk. A later trace event, an older closeout without an attestation, or a different profile uses the current files and checker version throughout.
+A passed `review-round-closeout` of a `supervisor_feedback` round records in
+its trace event the context it judged: the checker version and the hashes of
+`case.md`, `current-round.txt`, the reviewer profiles, the supervisor
+deadlines and `work/operation_log.jsonl`. While that event is the last one in
+the trace, `check-review-manifest` judges the operation log, which
+`render-feedback` and `mark-sent` append to, by that record. Once `mark-sent`
+has recorded a delivery or a withheld decision, it also judges the case,
+profile, deadline and checker context by the record, so later case edits,
+round advances, profile calibration and workflow-code changes do not fail a
+delivered round. Before that, such drift is still reported. Everything the
+round owns is still judged against disk: outputs, drafts, review records,
+approvals, evidence, helper targets and round-scoped helper dependencies. A
+later trace event, a closeout from before this record existed, another
+profile, or a case or repository dependency outside the record keeps the
+strict comparison with current files. Re-running `init-review-manifest` or
+`refresh-round-hashes` on such a round records current context, which no longer
+matches the closeout's record; a fresh `review-round-closeout` re-attests it.
 
 `record-workflow-operation` is the lightweight reconstruction surface for case
 work. It appends JSONL events to `work/operation_log.jsonl` when a role fails,

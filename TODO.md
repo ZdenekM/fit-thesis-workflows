@@ -59,6 +59,10 @@
    - Code refs are currently any existing `prepare-code-workspace` marker plus the GitHub snapshot manifest, so markers from an empty preparation, or a recorded checkout, can vouch for a tree copied in by hand next to them.
    - Match every code-bearing root to a prepare-manifest target or a recorded checkout, and name the unmatched ones with the command that records them.
 
+- [ ] Re-close the supervisor-feedback rounds closed before closeouts recorded their context.
+   - Rounds closed before `plans/feedback_round_provenance_plan.md` Slice 4 have no attested context, so `check-review-manifest --require-complete` and `case-doctor` still judge them against current files and fail after `mark-sent`, case or profile edits, or workflow-code changes (three such sent rounds were measured on 2026-12-03).
+   - A fresh `review-round-closeout` re-attests the current context, which the original review never saw; decide per round whether that is acceptable or whether the old round's errors are accepted as historical.
+
 ## P1 - Evidence Coverage
 
 - [ ] Finish external opponent-report supervisor postmortem learning integration.

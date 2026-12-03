@@ -443,7 +443,10 @@ def closed_round_context_from_trace(round_dir: Path) -> ClosedRoundContext | Non
     trace, _ = load_json_object(round_dir / REVIEW_RUN_TRACE_REL)
     if not trace or trace.get("profile_id") != "supervisor_feedback" or validate_review_run_trace_payload(trace):
         return None
-    if trace["case_id"] != round_dir.parents[1].name or trace["round_id"] != round_dir.name or not trace["events"]:
+    parents = round_dir.resolve().parents
+    if len(parents) < 2 or trace["case_id"] != parents[1].name or trace["round_id"] != round_dir.name:
+        return None
+    if not trace["events"]:
         return None
     event = trace["events"][-1]
     if event["phase"] != "closeout" or event["status"] != "passed" or "attested_context" not in event:
