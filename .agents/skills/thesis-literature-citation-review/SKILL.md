@@ -97,8 +97,8 @@ When this artifact is generated as standalone output, it is draft evidence until
 After writing or revising `outputs/literature_citation_review.md`, register the
 artifact through the current `work/review_role_plan.json` preset when available,
 usually with `scripts/register-review-artifact <case-id> <round-id>
-outputs/literature_citation_review.md --role literature_citation`, including
-source refs, checks, limitations, and downstream synthesis use. Then run
+outputs/literature_citation_review.md --agent <producer agent>`, including
+source refs, checks, limitations, and downstream synthesis use. Without `--agent` the generator is recorded as `not_recorded` and the final review wave rejects the role; the preset records the skill id, so pass no other `--role`. Then run
 `scripts/init-review-manifest --run-checks <case-id> [round-id]` and record
 whether the artifact is standalone final evidence or only covered by a
 downstream synthesis review. Before relying on it, run

@@ -67,8 +67,8 @@ revision-diff metric.
 7. Run `scripts/check-theses-similarity-report <case-id> [round-id]` again.
 8. Register the artifact through the current `work/review_role_plan.json` preset
    when available, usually with `scripts/register-review-artifact <case-id>
-   <round-id> outputs/theses_similarity_review.md --role theses_similarity`,
-   including source refs, checks, limitations, and downstream synthesis use.
+   <round-id> outputs/theses_similarity_review.md --agent <producer agent>`,
+   including source refs, checks, limitations, and downstream synthesis use. Without `--agent` the generator is recorded as `not_recorded` and the final review wave rejects the role; the preset records the skill id, so pass no other `--role`.
    Then run `scripts/init-review-manifest --run-checks <case-id> [round-id]`.
    If the artifact is standalone final evidence, run an independent evidence
    calibration pass and write

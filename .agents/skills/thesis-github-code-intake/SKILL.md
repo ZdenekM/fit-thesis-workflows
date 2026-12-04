@@ -169,11 +169,11 @@ standalone artifact.
 
 After writing or revising `outputs/github_code_intake.md`, run
 `scripts/register-review-artifact <case-id> <round-id>
-outputs/github_code_intake.md --role github_intake` when the current
+outputs/github_code_intake.md --agent <producer agent>` when the current
 `work/review_role_plan.json` includes the GitHub intake role, then
 `scripts/init-review-manifest --run-checks <case-id> [round-id]` and record
 whether the intake is standalone final evidence or only covered by downstream
-synthesis. Before relying on it, run `scripts/check-review-manifest
+synthesis. Without `--agent` the generator is recorded as `not_recorded` and the final review wave rejects the role; the preset records the skill id, so pass no other `--role`. Before relying on it, run `scripts/check-review-manifest
 --require-complete <case-id> [round-id]`.
 
 ## Agent Final Response Contract

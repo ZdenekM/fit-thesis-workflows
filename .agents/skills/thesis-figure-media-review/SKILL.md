@@ -76,8 +76,8 @@ thesis claim depends on them.
     operator chooses that route.
 18. Register the artifact through the current `work/review_role_plan.json`
     preset when available, usually with `scripts/register-review-artifact
-    <case-id> <round-id> outputs/figure_media_review.md --role figure_media`,
-    including source refs, checks, limitations, and downstream synthesis use.
+    <case-id> <round-id> outputs/figure_media_review.md --agent <producer agent>`,
+    including source refs, checks, limitations, and downstream synthesis use. Without `--agent` the generator is recorded as `not_recorded` and the final review wave rejects the role; the preset records the skill id, so pass no other `--role`.
     Then run `scripts/init-review-manifest --run-checks <case-id> [round-id]`
     and record whether the figure/media evidence is standalone final evidence
     or only covered by downstream supervisor/opponent synthesis. Before relying

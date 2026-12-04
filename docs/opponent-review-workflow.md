@@ -195,7 +195,7 @@ privátního pre-submission checklistu, ne do veřejných polí IS.
 Po dokončení dílčího výstupu ho lze zapsat průběžně:
 
 ```bash
-scripts/register-review-artifact <case-id> <round-id> outputs/code_quality_review.md --role code_quality
+scripts/register-review-artifact <case-id> <round-id> outputs/code_quality_review.md --agent <producer agent>
 ```
 
 Helper zapisuje do `work/review_manifest.json` hash artefaktu a pro výstupní
