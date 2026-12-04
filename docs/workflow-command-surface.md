@@ -47,7 +47,9 @@ using the reviewer ID returned by the Agent call. Pass the exact basis named
 in the handback as `--review-basis`. The writer checks the output and basis
 hashes against `work/reviews/signoffs/<agent_id>.json` in the active round.
 For a Codex review of any of these three profiles, pass `--provider codex`
-to `write-review-approval`.
+to `write-review-approval`. The manifest refresh is the parent's under either provider: a
+Codex reviewer stops after its checks, and the parent runs
+`init-review-manifest --run-checks` and resumes it to write the approval.
 
 The final supervisor-report operator path is command-surface sensitive because
 it is used by role agents as well as humans. `prepare-supervisor-report-packets`
