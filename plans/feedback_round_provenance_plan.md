@@ -4,12 +4,14 @@ Created: 2026-12-03
 
 ## Start Here
 
-State: Slices 1, 2, 3, 4 and 6 done; Slice 7 is a stub. Slice 6: a `used_findings` selection is owned
-by the CLI call and stays bound to the bytes it was written for.
+State: Slices 1, 2, 3, 4 and 6 done and reviewed (each with its charter review, internal round, and
+a Codex diff round plus narrow recheck; Slices 2 and 6 batched). Slice 5 and the Slice 7 stub remain.
 
-Next action: one batched Codex diff round over Slices 2 and 6 and a narrow recheck; then Slice 5,
-whose transcript re-measurement needs consultation rounds run after these changes (first one
-2026-12-08).
+Next action: after the first consultation rounds run with these changes (first one 2026-12-08),
+write the Slice 5 charter: re-run the transcript measurement of `## Audit Base` over those rounds,
+add the GitHub-backed golden-path variant, record that the opponent-report approval order was
+aligned in Slice 3, and decide Slice 7 and `plans/review_manifest_closeout_repair_plan.md` from the
+evidence.
 
 Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the archived
 charters in `plans/archive/feedback_round_provenance_plan/`; the overlap with the older plan is
@@ -394,6 +396,10 @@ Serves: Decision Log F1 of the intent round (promotion half).
     coverage, silent similarity assessment): a re-registration changes only the flags passed.
   - F5 medium, the supervisor-report skill still offered a sidecar for synthesis use: CLI step named.
   - F6 low, the generator-role test skipped `--feeds`: passes the synthesis target and asserts it.
+  - Narrow recheck (1 Sonnet subagent): F1-F6 closed; one medium regression of the new
+    re-registration rule (new `--feeds` on an existing internal work record no longer upgraded its
+    scope) fixed with a test; residual (low): a provider-only re-registration of a record without a
+    generator appends a `not_recorded` one, which coverage rejects visibly.
 
 ## Final Audit
 

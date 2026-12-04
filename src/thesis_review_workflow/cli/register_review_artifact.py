@@ -109,6 +109,13 @@ def registration_options(
     if existing is not None:
         review_scope = args.review_scope
         review_status = args.review_status
+        if review_scope is None and args.feeds and existing.get("review_scope") in {None, "", "internal_only"}:
+            # A new synthesis target on internal evidence is still the upgrade a first
+            # registration with --feeds would make; everything not passed is kept.
+            upgraded = registration_defaults(args.artifact_path, feeds=args.feeds)
+            review_scope = upgraded["review_scope"]
+            if review_status is None and review_scope == "covered_by_synthesis":
+                review_status = upgraded["review_status"]
         role = agent = ""
         if args.role or args.agent or args.contribution or args.provider:
             previous_role, previous_agent = first_recorded_generator(existing)

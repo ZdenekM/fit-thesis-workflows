@@ -149,6 +149,27 @@ def test_cli_reselects_quantitative_claims_without_changing_registration(tmp_pat
     assert review_manifest.load_manifest(manifest_path)["supporting_work_artifacts"] == [record]
 
 
+def test_cli_feeds_on_existing_internal_record_upgrades_coverage(tmp_path: Path, monkeypatch) -> None:
+    round_dir = make_final_round(tmp_path)
+    monkeypatch.setattr(register_review_artifact, "repo_root", lambda: tmp_path / "repo")
+    evidence = agent_coverage.QUANTITATIVE_CLAIMS_REL
+    target = "outputs/feedback_student.md"
+    args = ["case-a", "round-a", evidence]
+    manifest_path = round_dir / review_manifest.MANIFEST_REL
+    write_json(round_dir / evidence, {"claims": ["Q1"]})
+    assert register_review_artifact.main([*args, "--agent", "quant-agent"]) == 0
+    record = review_manifest.load_manifest(manifest_path)["supporting_work_artifacts"][0]
+    assert record["review_scope"] == "internal_only"
+
+    assert register_review_artifact.main([*args, "--feeds", target, "--used-findings", "Q1"]) == 0
+    record = review_manifest.load_manifest(manifest_path)["supporting_work_artifacts"][0]
+    assert record["review_scope"] == "covered_by_synthesis"
+    assert record["feeds"] == [target]
+    assert record["independent_review"]["covered_by_artifact"] == target
+    assert record["independent_review"]["status"] == "not_required"
+    assert record["agent"] == "quant-agent"
+
+
 def make_opponent_final_round(tmp_path: Path) -> Path:
     round_dir = tmp_path / "repo" / "cases" / "case-a" / "rounds" / "round-a"
     final_output = round_dir / "outputs" / "oponent_podklady_revidovane.md"
