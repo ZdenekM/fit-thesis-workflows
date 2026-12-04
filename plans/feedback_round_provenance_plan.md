@@ -4,12 +4,10 @@ Created: 2026-12-03
 
 ## Start Here
 
-State: Slices 1, 3 and 4 done. Slice 3: a Claude reviewer's handback freezes the reviewed and basis
-files, and the parent's approval must name and match that sign-off; reviewed by a Codex charter
-review and re-check, an internal round, one Codex round and a narrow recheck.
+State: Slices 1, 3 and 4 done. Slice 2 chartered and in review: the six role skills register their
+outputs with `--agent` instead of `--role`, pinned by a test over every required role spec.
 
-Next action: write the full charter for Slice 2 (one role vocabulary in the role skills), review it
-once, then implement; then Slice 6 and Slice 5.
+Next action: review the Slice 2 charter once, implement it, then its rounds; then Slice 6 and Slice 5.
 
 Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the archived
 charters in `plans/archive/feedback_round_provenance_plan/`; the overlap with the older plan is
@@ -98,14 +96,50 @@ Decisions: the 2026-12-03 Slice 1 result, internal-round and Codex-round entries
 
 ### Slice 2 - One role vocabulary in the role skills
 
-Charter form: stub
-Objective: re-derived after the Slice 1 probe (Decision Log, Slice 1 entry). Six role skills still
-tell the parent to register with `--role <role key>`, which replaced the skill id and failed the
-final wave for the quantitative role; check each against the coverage spec with a code-backed
-variant of `scripts/smoke-feedback-golden-path`, and fix the instructions or the coverage match.
-Boundary: no change to what counts as a required role or an independent review.
-Serves: error class 3 of `## Audit Base`. The superseded full charter is in
-`plans/archive/feedback_round_provenance_plan/superseded-charters-2026-12-03.md`.
+Status: in_progress
+Proposed commit message: Register role outputs by producer agent, not by role key
+Why: role skills tell the parent to run `register-review-artifact <case> <round> <output> --role
+<role key>` and name no `--agent` (seven found by the 2026-12-04 scan, a starting set; the docs check
+below owns completeness). Measured (Progress, 2026-12-04): for their `outputs/*.md` the manifest's
+skill list comes from the output spec and `agent_coverage.py::role_label_matches` accepts the role
+key, so `--role` only adds a second vocabulary; the missing `--agent` leaves the generator
+`not_recorded`, which the final wave rejects, the defect Slice 1 fixed for the quantitative skill.
+The stub's code-backed golden-path variant is replaced only for producer attribution, by a test over
+every generator role spec; a first-run code-backed closeout stays with Slice 5's GitHub-backed variant.
+Expected paths:
+- `.agents/skills/thesis-github-code-intake/SKILL.md`, `.agents/skills/thesis-theses-similarity-review/SKILL.md`,
+  `.agents/skills/thesis-literature-citation-review/SKILL.md`, `.agents/skills/thesis-code-consistency/SKILL.md`,
+  `.agents/skills/thesis-figure-media-review/SKILL.md`, `.agents/skills/thesis-code-quality-review/SKILL.md`,
+  `.agents/skills/thesis-typography-formal-review/SKILL.md`, `docs/opponent-review-workflow.md`, and any
+  file the docs check names
+- `tests/test_agent_coverage.py`, `tests/test_skill_registration_examples.py` (new)
+Tasks:
+- Skills: each producer registration example becomes `register-review-artifact <case-id> <round-id>
+  <output> --agent <producer agent>`, without `--role`, with the quantitative skill's sentence that
+  without `--agent` the generator is `not_recorded` and coverage rejects it.
+- Instrument 1 (`tests/test_agent_coverage.py`): build the role specs from one synthetic round
+  fixture that carries every role's trigger inputs (code, GitHub, quantitative, similarity, media,
+  literature, typography); for every resulting spec with `coverage_kind == "generator"`, register
+  its evidence path through the CLI with `--agent` only (plus `--feeds` where the role feeds a
+  synthesis), and assert directly that the
+  manifest artifact records the spec's skill and that the recorded generator role and agent satisfy
+  `role_label_matches` and are not `not_recorded`; a role failing this is named. Review-kind specs and
+  the silent similarity assessment (`work/theses_similarity/assessment.json`, no default producer
+  role) keep their existing tests.
+- Instrument 2 (`tests/test_skill_registration_examples.py`): parse each backticked
+  `scripts/register-review-artifact ...` command in `.agents/skills/**/SKILL.md` and `docs/*.md`,
+  across line breaks; when its artifact path is the evidence path of a generator role spec, require
+  `--agent` with an operand and allow `--role` only with that spec's skill id (one vocabulary). A
+  bounded structural check of our own command examples: other artifacts (for example a work artifact
+  with no default producer role) may still pass any `--role`.
+Out of scope: what counts as a required role or an independent review; the coverage matcher itself
+unless Instrument 1 shows a role whose documented registration cannot pass; derived authorship;
+first-run code-backed closeout (Slice 5).
+Verification:
+- `pants test tests/test_agent_coverage.py tests/test_skill_registration_examples.py tests/test_review_manifest_helpers.py tests/test_agent_profile_contracts.py`
+- `scripts/smoke-feedback-golden-path`, `scripts/smoke-agent-coverage`, `scripts/smoke-review-manifest`,
+  run sequentially
+- `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
 
 ### Slice 3 - Approval basis frozen for the Claude handback
 
@@ -172,6 +206,10 @@ Serves: Decision Log F1.
 - 2026-12-04: Slice 3 implemented (Codex write runs, read by the parent; skills by the parent). The
   three smokes approve a Claude round through the hook; the feedback smoke refuses an approval after
   a parent edit of the signed-off final with the hash-differs message.
+- 2026-12-04: Slice 2 measurement (`output_spec` and `registration_defaults` for the six role
+  outputs; `agent_coverage.py` final-wave checks read): skill ids come from the output spec, the role
+  key matches, and the documented registration without `--agent` records generator `not_recorded`;
+  the charter review found a seventh such skill (typography/formal).
 
 ## Decision Log
 
@@ -320,6 +358,19 @@ Serves: Decision Log F1.
     read as a delta blocked approvals: snapshot names skipped.
   - Narrow recheck of the fixes: none at medium or above; one docs sentence on the Codex path
     added; residuals: `cases` linked into an ignored in-repo directory is refused, Windows path case.
+- 2026-12-04, Slice 2 charter review (`scripts/agent-review --profile plan-critic`, gpt-6.2-astra
+  max; maintainer artifact `.ai/local/review-provenance-slice2-charter-codex.json`, citations 5/5);
+  diagnosis confirmed by read-only probes; all five (b) accepted, charter rewritten.
+  - F1 the typography/formal skill has the same defect: added; the list is a starting set.
+  - F2 a ban on `--role` passes when both flags are deleted and blocks valid explicit roles: the docs
+    check requires `--agent` for generator evidence paths only.
+  - F3 review-kind specs need a reviewer, not a producer: Instrument 1 covers generator specs only.
+  - F4 a role table proves attribution, not a code-backed closeout: claim bounded; Slice 5 keeps it.
+  - F5 an unnamed new test file would not run: both test modules named in Verification.
+  - Narrow re-check (1 Sonnet subagent): F1, F3-F5 closed; three clarifications fixed in place, no
+    design change, so no further round: (a) Instrument 1 names its fixture and leaves the silent
+    similarity assessment to its tests; (b) `docs/opponent-review-workflow.md` carries the same
+    example, so the docs check scans `docs/*.md`; (b) `--role` allowed only as the skill id.
 
 ## Final Audit
 
