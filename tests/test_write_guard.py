@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GUARD = REPO_ROOT / ".claude" / "hooks" / "pre_tool_use_write_guard.py"
 CANARY = "thesis-code-quality-reviewer"
@@ -259,6 +261,13 @@ def test_a_round_scoped_reviewer_is_not_widened_by_a_missing_round() -> None:
     assert _denies(_reviewer("Write", _abs(OWNED)), extra_env={"CLAUDE_REVIEW_ROUND": ""})
 
 
+def _symlink_or_skip(link: Path, target: Path, *, is_dir: bool = False) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=is_dir)
+    except (OSError, NotImplementedError) as exc:
+        pytest.skip(f"Cannot create test symlink: {exc}")
+
+
 def test_a_case_scoped_reviewer_cannot_escape_through_a_redirected_root(tmp_path: Path) -> None:
     """A reviewer creates NEW files, so a tracked-path check would never see this."""
 
@@ -272,7 +281,7 @@ def test_a_case_scoped_reviewer_cannot_escape_through_a_redirected_root(tmp_path
     (root / ".claude" / "agents" / f"{CASE_SCOPED}.md").write_text("adapter\n", encoding="utf-8")
     outside = root / "docs" / "demo"
     (outside / "work" / "reviews").mkdir(parents=True)
-    (root / "cases").symlink_to(root / "docs", target_is_directory=True)
+    _symlink_or_skip(root / "cases", root / "docs", is_dir=True)
 
     target = root / "cases" / "demo" / "work" / "reviews" / "assignment_review_bp.md"
     assert _denies(_case_reviewer(str(target)), root=root)
@@ -290,7 +299,7 @@ def test_a_case_scoped_reviewer_cannot_escape_through_a_redirected_case(tmp_path
     (root / "cases").mkdir()
     outside = root / "docs" / "demo"
     (outside / "work" / "reviews").mkdir(parents=True)
-    (root / "cases" / "demo").symlink_to(outside, target_is_directory=True)
+    _symlink_or_skip(root / "cases" / "demo", outside, is_dir=True)
 
     target = root / "cases" / "demo" / "work" / "reviews" / "assignment_review_bp.md"
     assert _denies(_case_reviewer(str(target)), root=root)
@@ -322,7 +331,7 @@ def test_a_case_scoped_reviewer_cannot_escape_through_a_dangling_link(tmp_path: 
     reviews.mkdir(parents=True)
     (root / "docs").mkdir()
     target = reviews / "assignment_review_bp.md"
-    target.symlink_to(root / "docs" / "leak.md")
+    _symlink_or_skip(target, root / "docs" / "leak.md")
 
     assert _denies(_case_reviewer(str(target)), root=root)
     assert not (root / "docs" / "leak.md").exists()
@@ -338,9 +347,7 @@ def test_a_declared_scope_file_grants_the_same_boundary_as_the_environment(tmp_p
     root = _guard_root(tmp_path)
     _scope_file(root, {"case": "demo", "round": "r1"})
     assert not _denies(_reviewer("Write", str(root / OWNED)), root=root, scope=False)
-    assert not _denies(
-        _reviewer("Write", str(root / CASE_OWNED), agent_type=CASE_SCOPED), root=root, scope=False
-    )
+    assert not _denies(_reviewer("Write", str(root / CASE_OWNED), agent_type=CASE_SCOPED), root=root, scope=False)
 
 
 def test_a_declared_scope_confines_to_its_case_exactly_like_the_environment(tmp_path: Path) -> None:
@@ -382,8 +389,11 @@ def test_a_malformed_or_empty_declared_scope_fails_closed(tmp_path: Path) -> Non
 def test_a_declared_scope_may_not_carry_a_path_separator(tmp_path: Path) -> None:
     """`../other` in a declared segment would reach into another case."""
 
-    for payload in ({"case": "demo/rounds/r1", "round": "r1"}, {"case": "demo", "round": "../other"},
-                    {"case": "..", "round": "r1"}):
+    for payload in (
+        {"case": "demo/rounds/r1", "round": "r1"},
+        {"case": "demo", "round": "../other"},
+        {"case": "..", "round": "r1"},
+    ):
         root = _guard_root(tmp_path / f"s{abs(hash(str(payload)))}")
         _scope_file(root, payload)
         assert _denies(_reviewer("Write", str(root / OWNED)), root=root, scope=False), payload
@@ -394,9 +404,7 @@ def test_a_round_scoped_reviewer_still_needs_a_round_in_the_declared_scope(tmp_p
     _scope_file(root, {"case": "demo", "round": ""})
     assert _denies(_reviewer("Write", str(root / OWNED)), root=root, scope=False)
     # ... while a case-scoped role needs no round, the same asymmetry as the env path.
-    assert not _denies(
-        _reviewer("Write", str(root / CASE_OWNED), agent_type=CASE_SCOPED), root=root, scope=False
-    )
+    assert not _denies(_reviewer("Write", str(root / CASE_OWNED), agent_type=CASE_SCOPED), root=root, scope=False)
 
 
 def test_a_declared_scope_belongs_to_the_session_that_declared_it(tmp_path: Path) -> None:

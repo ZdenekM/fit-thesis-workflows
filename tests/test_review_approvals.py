@@ -99,13 +99,12 @@ def feedback_round(tmp_path: Path, monkeypatch) -> Path:
     return round_dir
 
 
-def approve_feedback(*args: str) -> int:
+def approve_feedback(*args: str, reviewer: tuple[str, str] = ("--reviewer-agent", "review-agent")) -> int:
     return write_review_approval.main(
         [
             "--profile",
             "supervisor-feedback",
-            "--reviewer-agent",
-            "review-agent",
+            *reviewer,
             "--check",
             "check-supervisor-ready",
             "--check",
@@ -121,7 +120,7 @@ def approve_feedback(*args: str) -> int:
     )
 
 
-@pytest.mark.parametrize("provider", ["", "codex", "human", "other"])
+@pytest.mark.parametrize("provider", ["codex", "human", "other"])
 def test_write_review_approval_creates_hash_bound_supervisor_record(feedback_round: Path, provider: str) -> None:
     round_dir = feedback_round
     output = round_dir / "outputs/feedback_student.md"
@@ -141,6 +140,57 @@ def test_write_review_approval_creates_hash_bound_supervisor_record(feedback_rou
 FEEDBACK_PROFILE = APPROVAL_PROFILES["supervisor-feedback"]
 SIGNOFF_REL = "work/reviews/signoffs/agent-1.json"
 SIGNED_AT = "2026-05-11T12:00:00Z"
+
+
+@pytest.mark.parametrize("name", ["supervisor-feedback", "supervisor-report", "opponent-report-review"])
+def test_missing_provider_refuses_and_preserves_prior_approval(tmp_path: Path, monkeypatch, capsys, name: str) -> None:
+    round_dir = make_case(tmp_path)
+    monkeypatch.setattr(write_review_approval, "repo_root", lambda: round_dir.parents[3])
+    profile = APPROVAL_PROFILES[name]
+    basis = round_dir / profile.review_basis_candidates[0]
+    basis.parent.mkdir(parents=True)
+    basis.write_text("Reviewed draft", encoding="utf-8")
+    approval = round_dir / profile.approval_path
+    write_json(approval, {"verdict": "approved", "reviewer_agent": "previous-reviewer"})
+    prior = approval.read_bytes()
+
+    assert write_review_approval.main(["--profile", name, "--reviewer-agent", "review-agent", "case-a", "round-a"]) == 1
+    message = capsys.readouterr().out
+    assert name in message and "--provider codex" in message and "--provider claude" in message
+    assert approval.read_bytes() == prior
+
+
+def test_human_reviewer_can_approve_without_provider(feedback_round: Path) -> None:
+    assert approve_feedback(reviewer=("--human-reviewer", "supervisor")) == 0
+    approval = json.loads((feedback_round / FEEDBACK_PROFILE.approval_path).read_text(encoding="utf-8"))
+    assert approval["human_reviewer"] == "supervisor"
+
+
+def test_opponent_materials_can_be_approved_without_provider(tmp_path: Path, monkeypatch) -> None:
+    round_dir = make_case(tmp_path)
+    monkeypatch.setattr(write_review_approval, "repo_root", lambda: round_dir.parents[3])
+    profile = APPROVAL_PROFILES["opponent-materials"]
+    output = profile.reviewed_artifact_path
+    trace = "work/opponent_report_trace.json"
+    for rel in (output, profile.review_basis_candidates[0], trace):
+        path = round_dir / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n", encoding="utf-8")
+    write_json(
+        round_dir / "work/review_manifest.json",
+        {
+            "helper_checks": [
+                helper_check_record("check-round-ready", round_dir, [output]),
+                helper_check_record("check-opponent-materials", round_dir, [output]),
+                helper_check_record("check-opponent-report:canonical", round_dir, [output, trace]),
+            ]
+        },
+    )
+    args = ["--profile", profile.profile, "--reviewer-agent", "review-agent", "case-a", "round-a"]
+    for name in profile.required_checks:
+        args.extend(["--check", name])
+    assert write_review_approval.main(args) == 0
+    assert (round_dir / profile.approval_path).is_file()
 
 
 @pytest.fixture
@@ -166,7 +216,9 @@ def signed_feedback(feedback_round: Path) -> Path:
 def test_claude_approval_uses_the_matching_signoff(signed_feedback: Path) -> None:
     for label, artifact, stamp in [
         ("prior", FEEDBACK_PROFILE.reviewed_artifact_path, "2026-05-11T11:59:59Z"),
+        ("prior-naive", FEEDBACK_PROFILE.reviewed_artifact_path, "2026-05-11T11:59:59"),
         ("other", "outputs/other.md", SIGNED_AT),
+        ("other-malformed", "outputs/other.md", "unknown"),
     ]:
         write_json(
             signed_feedback / f"work/review_deltas/{label}.json",
@@ -180,7 +232,7 @@ def test_claude_approval_uses_the_matching_signoff(signed_feedback: Path) -> Non
 
 
 def test_approval_cannot_rebind_an_edit_during_payload_construction(signed_feedback: Path, monkeypatch) -> None:
-    assert approve_feedback() == 0
+    assert approve_feedback("--provider", "codex") == 0
     approval = signed_feedback / FEEDBACK_PROFILE.approval_path
     prior = approval.read_bytes()
     check = write_review_approval.require_reviewer_signoff
@@ -196,18 +248,21 @@ def test_approval_cannot_rebind_an_edit_during_payload_construction(signed_feedb
 
 
 @pytest.mark.parametrize(
-    ("run_id", "error"),
+    ("provider", "run_id", "error"),
     [
-        ("", "--run-id is required"),
-        ("absent", "no reviewer sign-off"),
-        ("../agent-1", "invalid reviewer --run-id"),
+        ("claude", "", "--run-id is required"),
+        ("claude", "absent", "no reviewer sign-off"),
+        ("claude", "../agent-1", "invalid reviewer --run-id"),
+        (" Claude ", "absent", "no reviewer sign-off"),
     ],
 )
-def test_claude_approval_requires_a_run_signoff(feedback_round: Path, run_id: str, error: str, capsys) -> None:
-    assert approve_feedback() == 0
+def test_claude_approval_requires_a_run_signoff(
+    feedback_round: Path, provider: str, run_id: str, error: str, capsys
+) -> None:
+    assert approve_feedback("--provider", "codex") == 0
     approval = feedback_round / FEEDBACK_PROFILE.approval_path
     prior = approval.read_bytes()
-    assert approve_feedback("--provider", "claude", "--run-id", run_id) == 1
+    assert approve_feedback("--provider", provider, "--run-id", run_id) == 1
     assert error in capsys.readouterr().out
     assert approval.read_bytes() == prior
 
@@ -222,13 +277,13 @@ def assert_signoff_refusal(round_dir: Path, expected: str, capsys) -> None:
 
 @pytest.mark.parametrize("rel", [FEEDBACK_PROFILE.reviewed_artifact_path, *FEEDBACK_PROFILE.review_basis_candidates])
 def test_edit_after_signoff_refuses_approval(signed_feedback: Path, rel: str, capsys) -> None:
-    assert approve_feedback() == 0
+    assert approve_feedback("--provider", "codex") == 0
     (signed_feedback / rel).write_text("Edited", encoding="utf-8")
     assert_signoff_refusal(signed_feedback, f"{rel}: hash differs from reviewer sign-off {SIGNOFF_REL}", capsys)
 
 
 def test_basis_absent_from_signoff_refuses(signed_feedback: Path, capsys) -> None:
-    assert approve_feedback() == 0
+    assert approve_feedback("--provider", "codex") == 0
     path = signed_feedback / SIGNOFF_REL
     record = json.loads(path.read_text(encoding="utf-8"))
     basis = FEEDBACK_PROFILE.review_basis_candidates[0]
@@ -238,7 +293,7 @@ def test_basis_absent_from_signoff_refuses(signed_feedback: Path, capsys) -> Non
 
 
 def test_wrong_reviewer_type_refuses(signed_feedback: Path, capsys) -> None:
-    assert approve_feedback() == 0
+    assert approve_feedback("--provider", "codex") == 0
     path = signed_feedback / SIGNOFF_REL
     record = json.loads(path.read_text(encoding="utf-8"))
     record["agent_type"] = "thesis-opponent-report-reviewer"
@@ -252,16 +307,24 @@ def test_wrong_reviewer_type_refuses(signed_feedback: Path, capsys) -> None:
     [(SIGNOFF_REL, "unreadable reviewer sign-off"), ("work/review_deltas/broken.json", "unreadable review delta")],
 )
 def test_unreadable_record_refuses_approval(signed_feedback: Path, rel: str, error: str, capsys) -> None:
-    assert approve_feedback() == 0
+    assert approve_feedback("--provider", "codex") == 0
     path = signed_feedback / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"\xff")
     assert_signoff_refusal(signed_feedback, f"{error} {rel}", capsys)
 
 
-@pytest.mark.parametrize("stamp", [SIGNED_AT, "2026-05-11T12:00:01Z"])
+@pytest.mark.parametrize("timestamp", [{}, {"generated_at": "unknown"}])
+def test_unreadable_timestamp_on_reviewed_artifact_refuses(signed_feedback: Path, timestamp: dict, capsys) -> None:
+    assert approve_feedback("--provider", "codex") == 0
+    rel = "work/review_deltas/change.json"
+    write_json(signed_feedback / rel, {"current_artifact_path": FEEDBACK_PROFILE.reviewed_artifact_path, **timestamp})
+    assert_signoff_refusal(signed_feedback, f"unreadable review delta {rel}", capsys)
+
+
+@pytest.mark.parametrize("stamp", [SIGNED_AT, "2026-05-11T12:00:01Z", "2026-05-11T12:00:00", "2026-05-11T12:00:01"])
 def test_same_second_or_later_delta_invalidates_signoff(signed_feedback: Path, stamp: str, capsys) -> None:
-    assert approve_feedback() == 0
+    assert approve_feedback("--provider", "codex") == 0
     rel = "work/review_deltas/change.json"
     final = FEEDBACK_PROFILE.reviewed_artifact_path
     write_json(signed_feedback / rel, {"current_artifact_path": final, "generated_at": stamp})
@@ -387,6 +450,8 @@ def test_write_review_approval_prefers_clean_opponent_report_basis(tmp_path: Pat
         [
             "--profile",
             "opponent-report-review",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "--check",
@@ -436,6 +501,8 @@ def test_write_review_approval_rejects_generic_opponent_report_check(
         [
             "--profile",
             "opponent-report-review",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "--check",
@@ -527,6 +594,8 @@ def test_write_review_approval_requires_report_calibration_check_for_bound_repor
         [
             "--profile",
             "opponent-report-review",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "--check",
@@ -548,6 +617,8 @@ def test_write_review_approval_requires_report_calibration_check_for_bound_repor
         [
             "--profile",
             "opponent-report-review",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "--check",
@@ -651,6 +722,8 @@ def test_write_review_approval_requires_report_calibration_check_for_not_applica
         [
             "--profile",
             "opponent-report-review",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "--check",
@@ -671,6 +744,8 @@ def test_write_review_approval_requires_report_calibration_check_for_not_applica
         [
             "--profile",
             "opponent-report-review",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "--check",
@@ -910,6 +985,7 @@ def test_build_review_approval_rejects_structured_check_objects(tmp_path: Path) 
             workflow_profile="opponent_report_review",
             reviewer_role="thesis-opponent-report-review",
             reviewer_agent="review-agent",
+            reviewer_provider="codex",
             verdict="approved",
             blocking_findings_count=0,
             reviewed_artifact_path="outputs/feedback_k_posudku.md",
@@ -1029,6 +1105,8 @@ def test_write_review_approval_rejects_generator_as_reviewer(tmp_path: Path, mon
         [
             "--profile",
             "supervisor-feedback",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "same-agent",
             "--check",
@@ -1084,6 +1162,8 @@ def test_write_review_approval_rejects_self_certified_checks(tmp_path: Path, mon
         [
             "--profile",
             "supervisor-feedback",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "--check",
@@ -1116,6 +1196,8 @@ def test_write_review_approval_rejects_canonical_role_override(tmp_path: Path, m
         [
             "--profile",
             "supervisor-feedback",
+            "--provider",
+            "codex",
             "--reviewer-role",
             "custom-reviewer",
             "--reviewer-agent",

@@ -5,8 +5,8 @@ repo_root="$(git rev-parse --show-toplevel)"
 case_id="__review_round_closeout_smoke_$$"
 round_id="round-a"
 round_dir="$repo_root/cases/$case_id/rounds/$round_id"
-out_file="/tmp/review-round-closeout-smoke.$$.out"
-err_file="/tmp/review-round-closeout-smoke.$$.err"
+out_file="${TMPDIR:-/tmp}/review-round-closeout-smoke.$$.out"
+err_file="${TMPDIR:-/tmp}/review-round-closeout-smoke.$$.err"
 
 cleanup() {
   rm -f "$out_file" "$err_file"
@@ -135,7 +135,7 @@ expect_success "pre-approval manifest checks" "$repo_root/scripts/init-review-ma
 
 expect_success "write feedback approval" "$repo_root/scripts/write-review-approval" \
   "$case_id" "$round_id" \
-  --profile supervisor-feedback \
+  --profile supervisor-feedback --provider codex \
   --reviewer-agent review-agent \
   --check check-supervisor-ready \
   --check check-feedback-language \
@@ -285,7 +285,7 @@ Dodatečná syntetická věta ověřuje refresh approval basis bez ruční úpra
 EOF
 expect_success "refresh feedback approval after draft change" "$repo_root/scripts/write-review-approval" \
   "$case_id" "$round_id" \
-  --profile supervisor-feedback \
+  --profile supervisor-feedback --provider codex \
   --reviewer-agent review-agent \
   --check check-supervisor-ready \
   --check check-feedback-language \

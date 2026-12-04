@@ -4,8 +4,8 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 case_prefix="__opponent_closeout_smoke_$$"
 created_cases=()
-out_file="/tmp/opponent-closeout-smoke.$$.out"
-err_file="/tmp/opponent-closeout-smoke.$$.err"
+out_file="${TMPDIR:-/tmp}/opponent-closeout-smoke.$$.out"
+err_file="${TMPDIR:-/tmp}/opponent-closeout-smoke.$$.err"
 
 cleanup() {
   local case_id

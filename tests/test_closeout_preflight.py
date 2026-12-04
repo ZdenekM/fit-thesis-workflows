@@ -114,6 +114,8 @@ def test_write_review_approval_stops_before_approval_write_on_low_space(
         [
             "--profile",
             "supervisor-feedback",
+            "--provider",
+            "codex",
             "--reviewer-agent",
             "review-agent",
             "case-a",

@@ -80,6 +80,7 @@ def write_approval(round_dir: Path, **overrides: object) -> Path:
         workflow_profile=PROFILE.workflow_profile,
         reviewer_role=PROFILE.reviewer_role,
         reviewer_agent="reviewer-agent",
+        reviewer_provider="codex",
         verdict="approved",
         blocking_findings_count=0,
         reviewed_artifact_path=PROFILE.reviewed_artifact_path,

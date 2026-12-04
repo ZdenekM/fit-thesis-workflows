@@ -165,7 +165,7 @@ role can run under Claude without granting the subagent shell/network/MCP:
 
 | Role(s) | Claude reviewer writes | Parent performs (excluded from the reviewer's write scope) |
 |---|---|---|
-| Supervisor feedback / report review, opponent report review | the reviewed `outputs/*.md` | the hash-bound approval record (`write-review-approval` → `work/reviews/*_review.json`) |
+| Supervisor feedback / report review, opponent report review | the reviewed `outputs/*.md` | the hash-bound approval record (`write-review-approval --provider claude --run-id <agent_id>` → `work/reviews/*_review.json`) |
 | Evidence calibrator | the packet `evidence_calibration_findings.md` files | the approval sidecar `work/reviews/*_review.json` |
 | Assignment review | `work/reviews/assignment_review_<variant>.md` | the bundle approval `work/reviews/assignment_approval_<variant>.json` |
 
@@ -192,17 +192,21 @@ opponent report review, the `SubagentHandback` hook records the reviewer’s
 agent ID, role, approval profile, UTC time and SHA-256 of its message in the
 active round’s `work/reviews/signoffs/<agent_id>.json`. For the reviewed
 output and each review-basis candidate present at handback, it stores the
-round-relative path and SHA-256. These hashes identify the file versions on
-disk at handback. The reviewer names the basis it actually reviewed and gives
-its verdict in the message.
+round-relative path and SHA-256. The sign-off binds file versions only. The
+parent reads the handback message for the reviewer’s verdict, blocking
+findings count and choice of review basis.
 
 The parent runs the validators and `init-review-manifest --run-checks`, then
 passes the agent ID returned by the Agent call as `--run-id` to
 `write-review-approval --provider claude`. The output and chosen basis must
 match the sign-off, and any delta for that output dated at or after sign-off
-requires a fresh review. The handback itself still reaches the parent if the
-hook cannot write its record. Approval then requires a new review in the
-active round.
+requires a fresh review. The caller supplies each delta’s `generated_at`, so
+this check orders honest records and cannot authenticate them. The handback
+itself still reaches the parent if the hook cannot write its record. Approval
+then requires a new review in the active round.
+
+A Codex reviewer for any of these three profiles runs
+`write-review-approval --provider codex`.
 
 **Write scope.** Each role's policy entry carries its scope explicitly —
 `round` for a write under `cases/<id>/rounds/<round>/`, `case` for one under

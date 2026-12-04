@@ -54,7 +54,9 @@ only the narrower `claude_writes` subset that
 approval records in the final-reviewer and calibrator rows are hash-bound and
 need a shell, so under Claude the parent writes them from the reviewer's
 handback (`scripts/write-review-approval`, parent-mediated protocol in
-`docs/agent-workflow.md`).
+`docs/agent-workflow.md`). For supervisor feedback, supervisor report and
+opponent report review, a Codex reviewer passes `--provider codex` and the
+Claude parent passes `--provider claude --run-id <agent_id>`.
 
 ## Routing Matrix
 

@@ -307,6 +307,7 @@ def test_supervisor_confirmation_requires_current_review_approval(tmp_path: Path
         workflow_profile=profile.workflow_profile,
         reviewer_role=profile.reviewer_role,
         reviewer_agent="reviewer-agent",
+        reviewer_provider="codex",
         verdict="approved",
         blocking_findings_count=0,
         reviewed_artifact_path=profile.reviewed_artifact_path,

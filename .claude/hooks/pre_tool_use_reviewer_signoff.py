@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import sys
 from datetime import datetime, timezone
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 
 def record_signoff() -> None:
@@ -38,11 +41,13 @@ def record_signoff() -> None:
     case, round_id = active_scope(root, payload.get("session_id", ""))
     if not is_valid_id(case) or not is_valid_id(round_id):
         return
-    round_dir = root / "cases" / case / "rounds" / round_id
+    # The cases directory may be a symlink. Keep the declared round below it.
+    round_dir = (root / "cases").resolve() / case / "rounds" / round_id
     destination = round_dir / "work" / "reviews" / "signoffs" / f"{agent_id}.json"
-    # Compare against the declared directory, so redirecting the round itself
-    # to another round or a tracked path also fails the containment check.
-    if not round_dir.is_dir() or not destination.resolve().is_relative_to(round_dir):
+    resolved_round = round_dir.resolve()
+    if not round_dir.is_dir() or round_dir != resolved_round:
+        return
+    if not destination.resolve().is_relative_to(resolved_round):
         return
 
     record = {
@@ -59,13 +64,17 @@ def record_signoff() -> None:
         },
     }
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    temp = NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent, delete=False)
+    try:
+        with temp:
+            temp.write(json.dumps(record, indent=2) + "\n")
+        os.replace(temp.name, destination)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
     try:
         record_signoff()
-    except Exception:
-        # A missing or unreadable record is handled by the approval writer.
-        # Even a failed workflow import must let the reviewer hand back.
-        pass
+    except Exception as exc:
+        print(f"Reviewer sign-off failed: {exc!r}", file=sys.stderr)

@@ -164,7 +164,7 @@ def require_reviewer_signoff(
     rel = f"work/reviews/signoffs/{run_id}.json"
     path = round_dir / rel
     try:
-        path.resolve().relative_to(round_dir.absolute())
+        path.resolve().relative_to(round_dir.resolve())
         record = json.loads(path.read_text(encoding="utf-8"))
         signed_at = datetime.strptime(record["signed_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
         files = record["files"]
@@ -213,12 +213,16 @@ def _require_signoff_after_deltas(round_dir: Path, artifact: str, signed_at: dat
         try:
             delta = json.loads(path.read_text(encoding="utf-8"))
             current = delta["current_artifact_path"]
+            if not isinstance(current, str) or not is_safe_round_relative_path(current):
+                raise ValueError("invalid review delta path")
+            if current != artifact:
+                continue
             stamp = datetime.fromisoformat(delta["generated_at"])
-            if not isinstance(current, str) or not is_safe_round_relative_path(current) or stamp.tzinfo is None:
-                raise ValueError("invalid review delta path or timestamp")
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
         except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
             raise ValueError(f"unreadable review delta {rel}. Re-run the review.") from exc
-        if current == artifact and stamp >= signed_at:
+        if stamp >= signed_at:
             raise ValueError(
                 f"{rel}: delta at or after reviewer sign-off {signoff_rel} for {artifact}. Re-run the review."
             )

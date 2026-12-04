@@ -186,7 +186,10 @@ meeting belongs to the same round.
     (`thesis-supervisor-feedback-review` step 28). Its handback froze the final
     and draft in `work/reviews/signoffs/<agent id>.json`, and the writer
     refuses when either changed since, so a fix after the handback needs a
-    fresh review. Record generator/reviewer roles and artifact-specific
+    fresh review: when a validator fails on the reviewer's final, send the
+    validator output to the same reviewer with SendMessage (same agent id);
+    its next handback replaces the sign-off. A Codex reviewer passes
+    `--provider codex`; the writer refuses this profile without a provider. Record generator/reviewer roles and artifact-specific
     limitations through the registrations above; an accepted materiality
     limitation with no artifact to register (for example unavailable GitHub
     intake, step 14) goes under `workflow_limitations` in

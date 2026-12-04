@@ -155,14 +155,19 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
+        profile = APPROVAL_PROFILES.get(args.profile)
+        provider = args.provider.strip().lower()
+        if profile and profile.claude_agent_type and not provider and not args.human_reviewer:
+            raise ValueError(
+                f"{profile.profile} requires an explicit provider: pass --provider codex or --provider claude"
+            )
         approval_path, workflow_profile, reviewed_artifact, review_basis, reviewer_role, required_checks = (
             profile_from_args(args, round_dir)
         )
         reviewer_agent, human_reviewer = reviewer_identity(args)
         checks_observed = sorted(dict.fromkeys(args.checks_observed))
         signed_hashes = None
-        profile = APPROVAL_PROFILES.get(args.profile)
-        if args.provider == "claude" and profile and profile.claude_agent_type:
+        if provider == "claude" and profile and profile.claude_agent_type:
             signed_hashes = require_reviewer_signoff(round_dir, profile, args.run_id, review_basis)
         payload = build_review_approval_payload(
             round_dir,

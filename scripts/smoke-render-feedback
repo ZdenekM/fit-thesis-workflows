@@ -86,6 +86,7 @@ payload = build_review_approval_payload(
     workflow_profile=profile.workflow_profile,
     reviewer_role=profile.reviewer_role,
     reviewer_agent="smoke-reviewer",
+    reviewer_provider="codex",
     verdict="approved",
     blocking_findings_count=0,
     reviewed_artifact_path=profile.reviewed_artifact_path,

@@ -1097,6 +1097,7 @@ approve_report() {
     "$repo_root/scripts/write-review-approval" "$case_id" round-a \
     --profile opponent-report-review --provider claude --run-id "$agent_id" \
     --review-basis "$basis" --reviewer-agent smoke-report-reviewer \
+    --timestamp 2026-05-18T12:05:00Z \
     --check check-opponent-report:canonical \
     --check check-opponent-report:clean \
     --check check-report-calibration \

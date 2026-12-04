@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 case_id="__review_approval_smoke_$$"
 round_id="round-a"
+out_file="${TMPDIR:-/tmp}/review-approval-smoke.out"
 round_dir="$repo_root/cases/$case_id/rounds/$round_id"
 
 cleanup() {
@@ -47,7 +48,7 @@ cat >"$round_dir/work/review_materiality/supervisor_feedback/index.json" <<EOF
 }
 EOF
 
-"$repo_root/scripts/init-review-manifest" "$case_id" "$round_id" >/tmp/review-approval-smoke.out
+"$repo_root/scripts/init-review-manifest" "$case_id" "$round_id" >"$out_file"
 
 python3 - "$round_dir/work/review_manifest.json" "$round_dir/outputs/feedback_student.md" <<'PY'
 import hashlib
@@ -69,33 +70,33 @@ manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\
 PY
 
 "$repo_root/scripts/write-review-approval" \
-  --profile supervisor-feedback \
+  --profile supervisor-feedback --provider codex \
   --reviewer-agent approval-smoke-reviewer \
   --check check-supervisor-ready \
   --check check-feedback-language \
   --check check-feedback-output \
   --timestamp 2026-05-11T12:00:00Z \
-  "$case_id" "$round_id" >/tmp/review-approval-smoke.out
+  "$case_id" "$round_id" >"$out_file"
 
-if ! grep -Fq "review-approval-v1" /tmp/review-approval-smoke.out; then
-  cat /tmp/review-approval-smoke.out >&2
+if ! grep -Fq "review-approval-v1" "$out_file"; then
+  cat "$out_file" >&2
   exit 1
 fi
 
 if "$repo_root/scripts/write-review-approval" \
-  --profile supervisor-feedback \
+  --profile supervisor-feedback --provider codex \
   --reviewer-agent approval-smoke-reviewer \
   --check check-supervisor-ready \
   --check check-feedback-language \
   --check check-feedback-output \
   --blocking-findings-count 1 \
-  "$case_id" "$round_id" >/tmp/review-approval-smoke.out 2>&1; then
+  "$case_id" "$round_id" >"$out_file" 2>&1; then
   echo "Expected blocking findings approval write to fail" >&2
-  cat /tmp/review-approval-smoke.out >&2
+  cat "$out_file" >&2
   exit 1
 fi
 
-"$repo_root/scripts/init-review-manifest" "$case_id" "$round_id" >/tmp/review-approval-smoke.out
+"$repo_root/scripts/init-review-manifest" "$case_id" "$round_id" >"$out_file"
 
 python3 - "$round_dir/work/review_manifest.json" <<'PY'
 import json
@@ -111,5 +112,5 @@ supporting = {item["path"] for item in manifest["supporting_work_artifacts"]}
 assert "work/reviews/supervisor_feedback_review.json" in supporting
 PY
 
-rm -f /tmp/review-approval-smoke.out
+rm -f "$out_file"
 echo "Review approval smoke passed"
