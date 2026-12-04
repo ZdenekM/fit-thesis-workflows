@@ -49,6 +49,7 @@ from thesis_review_workflow.review_manifest import (
     apply_review_approval_records,
     apply_supporting_work_dependency_refs,
     merge_supporting_work_artifacts,
+    recorded_selection,
 )
 from thesis_review_workflow.supervisor_reading_pass import SUPERVISOR_READING_PASS_REL
 from thesis_review_workflow.supervisor_report_calibration import supervisor_report_calibration_profile_check_targets
@@ -386,7 +387,7 @@ def output_artifacts(round_dir: Path, existing: dict[str, Any]) -> list[dict[str
         if effective_scope == "covered_by_synthesis" and not review.get("evidence_hash"):
             review = {**review, "evidence_hash": current_hash}
         elif filename in REQUIRE_STANDALONE_REVIEW and review.get("status") == "not_required":
-            review = default_review(effective_scope, "", "")
+            review = {**default_review(effective_scope, "", ""), **recorded_selection(review)}
 
         limitations = previous.get("limitations") or []
         if not limitations and effective_scope in {"sendable_final", "standalone_final"}:

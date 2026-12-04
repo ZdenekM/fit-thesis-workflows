@@ -55,7 +55,7 @@ from thesis_review_workflow.review_packets import ATTESTED_SCOPES
 from thesis_review_workflow.supervisor_report_calibration import supervisor_report_calibration_profile_check_targets
 from thesis_review_workflow.theses_checker_summary import THESES_CHECKER_SUMMARY_REL, round_uses_theses_checker_summary
 from thesis_review_workflow.theses_similarity import theses_similarity_check_targets, theses_similarity_evidence_present
-from thesis_review_workflow.work_artifacts import validate_supporting_work_artifacts
+from thesis_review_workflow.work_artifacts import check_selection_hash, validate_supporting_work_artifacts
 
 ABSOLUTE_PATH_RE = re.compile(r"(?<!\w)/(?:home|Users|tmp|var|workspace|mnt)/[^\s)\"']*")
 MANIFEST_REL = "work/review_manifest.json"
@@ -697,11 +697,8 @@ def artifact_review_ok(
                 )
             else:
                 warnings.append(f"{path}: covered_by_synthesis has no concrete used_findings summary")
-        if require_complete:
-            if not evidence_hash:
-                errors.append(f"{path}: covered_by_synthesis requires evidence_hash in closeout mode")
-            elif evidence_hash != artifact.get("artifact_sha256"):
-                errors.append(f"{path}: covered_by_synthesis evidence_hash does not match current artifact_sha256")
+        if require_complete and not evidence_hash:
+            errors.append(f"{path}: covered_by_synthesis requires evidence_hash in closeout mode")
 
     generated = artifact.get("generated_by")
     if not isinstance(generated, list) or not generated:
@@ -833,6 +830,8 @@ def check_artifacts(
             recorded_hash = artifact.get("artifact_sha256")
             if recorded_hash != current_hash:
                 errors.append(f"{path_value}: artifact_sha256 does not match current file")
+            if require_complete:
+                check_selection_hash(artifact, current_hash, case_id, round_id, errors)
         if not isinstance(artifact.get("skills"), list):
             errors.append(f"{path_value}: skills must be a list")
         if not isinstance(artifact.get("helper_checks", []), list):
@@ -974,6 +973,7 @@ def check_manifest(
                 round_dir,
                 case_id=case_id,
                 round_id=round_id,
+                require_complete=require_complete,
                 attested_hashes=attested_hashes,
                 attested_scopes=attested_scopes,
             )

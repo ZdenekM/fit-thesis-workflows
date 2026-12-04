@@ -385,12 +385,39 @@ def collect_supporting_work_artifacts(round_dir: Path) -> list[dict[str, str]]:
     return records
 
 
+def check_selection_hash(
+    record: dict[str, Any],
+    current_hash: str,
+    case_id: str | None,
+    round_id: str | None,
+    errors: list[str],
+) -> None:
+    review = record.get("independent_review")
+    if not isinstance(review, dict):
+        return
+    evidence_hash = str(review.get("evidence_hash") or "").strip()
+    if not evidence_hash or evidence_hash == current_hash:
+        return
+    covered = record.get("review_scope") == "covered_by_synthesis"
+    path = record["path"]
+    covered_output = covered and path.startswith("outputs/")
+    if not covered_output and str(review.get("used_findings") or "").strip() in {"", "not_recorded"}:
+        return
+    label = "covered_by_synthesis " if covered else ""
+    errors.append(
+        f"{path}: {label}evidence_hash does not match current artifact_sha256; re-select with "
+        f"scripts/register-review-artifact {case_id or '<case-id>'} {round_id or '<round-id>'} "
+        f"{path} --used-findings <summary>"
+    )
+
+
 def validate_supporting_work_artifacts(
     records: Any,
     round_dir: Path,
     *,
     case_id: str | None = None,
     round_id: str | None = None,
+    require_complete: bool = False,
     attested_hashes: dict[str, str] | None = None,
     attested_scopes: frozenset[str] = ATTESTED_SCOPES,
 ) -> list[str]:
@@ -411,10 +438,13 @@ def validate_supporting_work_artifacts(
             errors.append(f"supporting_work_artifacts item {index}: referenced file is missing: {rel_path}")
             continue
         recorded_hash = record.get("artifact_sha256")
+        current_hash = sha256_file(path)
         if not isinstance(recorded_hash, str) or not SHA256_RE.fullmatch(recorded_hash):
             errors.append(f"supporting_work_artifacts item {index}: artifact_sha256 must be a 64-character hex string")
-        elif recorded_hash != sha256_file(path):
+        elif recorded_hash != current_hash:
             errors.append(f"supporting_work_artifacts item {index}: artifact_sha256 is stale for {rel_path}")
+        if require_complete:
+            check_selection_hash(record, current_hash, case_id, round_id, errors)
         expected_schemas = KNOWN_JSON_ARTIFACT_SCHEMAS.get(rel_path)
         if expected_schemas:
             validate_json_work_artifact(

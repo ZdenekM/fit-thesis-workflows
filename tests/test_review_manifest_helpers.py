@@ -7,7 +7,7 @@ from thesis_review_workflow.agent_coverage import COVERAGE_REL, build_coverage, 
 from thesis_review_workflow.claim_review_basis import CLAIM_REVIEW_BASIS_REL, CLAIM_REVIEW_BASIS_SCHEMA
 from thesis_review_workflow.cli import check_review_manifest, init_review_manifest, register_review_artifact
 from thesis_review_workflow.cli.check_review_manifest import (
-    artifact_review_ok,
+    check_artifacts,
     check_helper_checks,
     check_manifest,
     check_source_hashes,
@@ -1309,6 +1309,8 @@ def test_init_manifest_repairs_stale_synthesis_scope_for_calibration_outputs(tmp
                     "independent_review": {
                         "status": "not_required",
                         "covered_by_artifact": "outputs/oponent_podklady_revidovane.md",
+                        "used_findings": "Selected comparison.",
+                        "evidence_hash": "1" * 64,
                     },
                 }
             ]
@@ -1317,7 +1319,10 @@ def test_init_manifest_repairs_stale_synthesis_scope_for_calibration_outputs(tmp
     by_path = {item["path"]: item for item in artifacts}
 
     assert by_path["outputs/reference_report_comparison.md"]["review_scope"] == "internal_only"
-    assert by_path["outputs/reference_report_comparison.md"]["independent_review"]["status"] == "not_recorded"
+    review = by_path["outputs/reference_report_comparison.md"]["independent_review"]
+    assert review["status"] == "not_recorded"
+    assert review["used_findings"] == "Selected comparison."
+    assert review["evidence_hash"] == "1" * 64
 
 
 def _register_revision_diff_without_feeds(round_dir: Path) -> dict:
@@ -1360,19 +1365,8 @@ def _register_revision_diff_without_feeds(round_dir: Path) -> dict:
 
 
 def _closeout_errors(round_dir: Path, artifacts: list[dict]) -> list[str]:
-    by_path = {item["path"]: item for item in artifacts}
     errors: list[str] = []
-    artifact_review_ok(
-        by_path["outputs/revision_diff.md"],
-        {"artifacts": artifacts},
-        by_path,
-        round_dir,
-        "case-a",
-        "round-a",
-        True,
-        errors,
-        [],
-    )
+    check_artifacts({"artifacts": artifacts}, "case-a", "round-a", round_dir, True, errors, [])
     return [error for error in errors if "covered_by_synthesis" in error]
 
 
@@ -2378,7 +2372,7 @@ def test_agent_coverage_built_after_review_approval_uses_review_fields(tmp_path:
         input_refs=[],
         evidence_refs=[],
         check_refs=[],
-        used_findings="",
+        used_findings="Selected report finding.",
         review_basis_path="",
         notes="",
     )
@@ -2399,6 +2393,9 @@ def test_agent_coverage_built_after_review_approval_uses_review_fields(tmp_path:
     apply_review_approval_records(manifest, round_dir)
     coverage = build_coverage("case-a", "round-a", round_dir, manifest)
 
+    review = manifest["artifacts"][0]["independent_review"]
+    assert review["used_findings"] == "Selected report finding."
+    assert review["evidence_hash"] == sha256_file(output)
     assert coverage is not None
     role = next(item for item in coverage["roles"] if item["role"] == "supervisor_report_review")
     assert role["reviewer_role"] == "thesis-supervisor-report-review"
@@ -2885,7 +2882,6 @@ def test_review_artifact_registration_sidecar_updates_manifest_without_hashing_h
                 "feeds": ["outputs/feedback_student.md"],
                 "input_refs": ["notes/assignment.md"],
                 "handoff_refs": ["work/common_briefing.json"],
-                "used_findings": "Used implementation readability risk.",
                 "limitations": ["Covered by final synthesis review."],
             }
         )
@@ -2906,6 +2902,88 @@ def test_review_artifact_registration_sidecar_updates_manifest_without_hashing_h
     assert entry["handoff_refs"] == ["work/common_briefing.json"]
     assert "outputs/feedback_student.md" not in entry.get("source_sha256", {})
     assert "work/common_briefing.json" not in entry.get("source_sha256", {})
+
+
+def test_rebuild_rejects_selection_in_registration_sidecar(tmp_path: Path, monkeypatch) -> None:
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    artifact = round_dir / "outputs/code_quality_review.md"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("Evidence", encoding="utf-8")
+    sidecar = round_dir / "work/review_artifacts/code_quality_review.json"
+    sidecar.parent.mkdir(parents=True)
+    sidecar.write_text(
+        json.dumps(
+            {
+                "schema_version": "review-artifact-registration-v1",
+                "artifact_path": "outputs/code_quality_review.md",
+                "used_findings": "Used implementation readability risk.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(init_review_manifest, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(sys, "argv", ["init-review-manifest", "case-a", "round-a"])
+
+    with pytest.raises(ValueError) as exc:
+        init_review_manifest.main()
+
+    assert "work/review_artifacts/code_quality_review.json" in str(exc.value)
+    command = "scripts/register-review-artifact case-a round-a outputs/code_quality_review.md --used-findings <summary>"
+    assert command in str(exc.value)
+    assert not (round_dir / "work/review_manifest.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("path", "records"),
+    [("outputs/evidence.md", "artifacts"), ("work/evidence.md", "supporting_work_artifacts")],
+)
+def test_cli_selection_survives_metadata_registration_until_reselected(
+    tmp_path: Path, monkeypatch, capsys, path: str, records: str
+) -> None:
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    artifact = round_dir / path
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("First evidence", encoding="utf-8")
+    first_hash = sha256_file(artifact)
+    for module in (register_review_artifact, init_review_manifest, check_review_manifest):
+        monkeypatch.setattr(module, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(sys, "argv", ["init-review-manifest", "case-a", "round-a"])
+    register_args = ["case-a", "round-a", path]
+    complete_args = ["check-review-manifest", "--require-complete", "case-a", "round-a"]
+    command = f"scripts/register-review-artifact case-a round-a {path} --used-findings <summary>"
+
+    def assert_selection(summary: str, digest: str) -> None:
+        manifest = json.loads((round_dir / "work/review_manifest.json").read_text(encoding="utf-8"))
+        record = next(item for item in manifest[records] if item["path"] == path)
+        assert record["independent_review"]["used_findings"] == summary
+        assert record["independent_review"]["evidence_hash"] == digest
+
+    assert register_review_artifact.main([*register_args, "--used-findings", "First finding"]) == 0
+    assert_selection("First finding", first_hash)
+    artifact.write_text("Revised evidence", encoding="utf-8")
+    assert check_review_manifest.main(complete_args) == 1
+    assert command in capsys.readouterr().err
+
+    sidecar = round_dir / "work/review_artifacts/metadata.json"
+    sidecar.parent.mkdir(parents=True)
+    sidecar.write_text(
+        json.dumps({"schema_version": "review-artifact-registration-v1", "artifact_path": path, "agent": "writer"}),
+        encoding="utf-8",
+    )
+    assert init_review_manifest.main() == 0
+    assert_selection("First finding", first_hash)
+    assert register_review_artifact.main([*register_args, "--agent", "editor"]) == 0
+    assert_selection("First finding", first_hash)
+    assert init_review_manifest.main() == 0
+    assert_selection("First finding", first_hash)
+    assert check_review_manifest.main(["check-review-manifest", "case-a", "round-a"]) == 0
+    assert check_review_manifest.main(complete_args) == 1
+    assert command in capsys.readouterr().err
+
+    assert register_review_artifact.main([*register_args, "--used-findings", "Revised finding"]) == 0
+    assert init_review_manifest.main() == 0
+    assert_selection("Revised finding", sha256_file(artifact))
+    assert check_review_manifest.main(complete_args) == 0
 
 
 def test_register_work_role_output_records_review_and_synthesis_metadata(tmp_path: Path) -> None:

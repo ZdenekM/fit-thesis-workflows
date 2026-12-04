@@ -283,6 +283,13 @@ cat >>"$round_dir/work/feedback_student_draft.md" <<'EOF'
 
 Dodatečná syntetická věta ověřuje refresh approval basis bez ruční úpravy JSON.
 EOF
+# The draft's selection was bound to its old bytes: select again after the edit.
+expect_success "re-select synthesis draft after draft change" "$repo_root/scripts/register-review-artifact" \
+  "$case_id" "$round_id" work/feedback_student_draft.md \
+  --role synthesis \
+  --agent synthesis-agent \
+  --feeds outputs/feedback_student.md \
+  --used-findings "Synthetic synthesis draft used by final feedback smoke after the draft change."
 expect_success "refresh feedback approval after draft change" "$repo_root/scripts/write-review-approval" \
   "$case_id" "$round_id" \
   --profile supervisor-feedback --provider codex \

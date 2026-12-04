@@ -162,19 +162,18 @@ meeting belongs to the same round.
     each evidence artifact the feedback uses with `--feeds
     outputs/feedback_student.md` and its `--used-findings` summary once that
     evidence is final: the summary is bound to the file's hash, and closeout
-    fails if the file changes afterwards. The sidecar path is one
-    `work/review_artifacts/<name>.json` per artifact with `schema_version:
-    review-artifact-registration-v1`, `artifact_path`, and the registration
-    fields (`agent`, `feeds`, `input_refs`, `evidence_refs`, `handoff_refs`,
-    `check_refs`, `used_findings`, `limitations`, `notes`); without `feeds` a
-    sidecar keeps the evidence internal-only, and because a sidecar is
-    re-registered on every rebuild, its summary is re-bound to whatever the
-    file contains at closeout, so update the sidecar whenever the evidence
-    changes. Every `init-review-manifest` run,
-    including the ones `review-round-closeout` makes, re-applies each sidecar
-    over the CLI registration of the same artifact, so a sidecar without
-    `used_findings` erases the summary the CLI recorded: give a sidecar every
-    field you want kept, or register that artifact through the CLI only. Once
+    fails if the file changes afterwards. A sidecar
+    `work/review_artifacts/<name>.json` (`schema_version:
+    review-artifact-registration-v1`, `artifact_path`, and metadata fields:
+    `agent`, `feeds`, `input_refs`, `evidence_refs`, `handoff_refs`,
+    `check_refs`, `limitations`, `notes`) carries metadata only: a sidecar with
+    `used_findings` fails the rebuild, because every `init-review-manifest` run,
+    including the ones `review-round-closeout` makes, re-applies it. The
+    selection goes only through `--used-findings` on the CLI, which binds it to
+    the file's bytes at that call; a later sidecar replay or a CLI
+    re-registration without `--used-findings` keeps it, and editing the
+    evidence afterwards fails `check-review-manifest --require-complete` until
+    you select again. Once
     the final output exists and its checks pass, run
     `scripts/init-review-manifest --run-checks <case-id> [round-id]` BEFORE
     the approval: `scripts/write-review-approval` refuses until the manifest
@@ -196,7 +195,8 @@ meeting belongs to the same round.
     intake, step 14) goes under `workflow_limitations` in
     `work/review_manifest.json` with its scope and acceptance fields.
     For every internal evidence artifact marked `covered_by_synthesis`, record
-    a compact `used_findings` summary and evidence hash. If the final Markdown
+    a compact `used_findings` summary through the CLI, which binds the
+    evidence hash. If the final Markdown
     changes after review, the output is draft again: rerun independent review
     and refresh `work/reviews/supervisor_feedback_review.json`, or record a
     hash-bound `work/review_deltas/*.json` via `scripts/record-review-delta`

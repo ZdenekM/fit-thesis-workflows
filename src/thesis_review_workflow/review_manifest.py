@@ -258,6 +258,12 @@ def generated_record(role: str, agent: str, contribution: str, notes: str, provi
     return record
 
 
+def recorded_selection(review: Any) -> dict[str, str]:
+    if not isinstance(review, dict) or str(review.get("used_findings") or "").strip() in {"", "not_recorded"}:
+        return {}
+    return {key: review[key] for key in ("used_findings", "evidence_hash") if key in review}
+
+
 def review_record(
     *,
     status: str,
@@ -267,9 +273,11 @@ def review_record(
     reviewed_hash: str,
     covered_by: str,
     used_findings: str,
+    previous_review: Any,
+    current_hash: str,
+    review_scope: str,
     exception: str,
     notes: str,
-    evidence_hash: str = "",
     review_basis_path: str = "",
     review_basis_sha256: str = "",
 ) -> dict[str, str]:
@@ -284,8 +292,12 @@ def review_record(
         "exception": exception,
         "notes": notes,
     }
-    if evidence_hash:
-        record["evidence_hash"] = evidence_hash
+    if used_findings.strip():
+        record["evidence_hash"] = current_hash
+    elif selection := recorded_selection(previous_review):
+        record.update(selection)
+    elif review_scope == "covered_by_synthesis":
+        record["evidence_hash"] = current_hash
     if review_basis_path:
         record["review_basis_path"] = review_basis_path
     if review_basis_sha256:
@@ -639,10 +651,6 @@ def upsert_output_artifact(
         scope = review_scope or str(existing.get("review_scope") or default_scope)
     covered_by = feeds[0] if scope == "covered_by_synthesis" and feeds else ""
     reviewed_hash = current_hash if review_status in {"reviewed", "reviewed_with_notes"} else ""
-    # A used_findings summary describes this content, so bind it to this hash even
-    # while the artifact is internal-only: a later upgrade to covered_by_synthesis
-    # must not certify a summary written for an older version.
-    evidence_hash = current_hash if scope == "covered_by_synthesis" or used_findings.strip() else ""
     review_basis_sha256 = ""
     if review_basis_path:
         basis_path = validate_artifact_rel_path(review_basis_path, round_dir)
@@ -669,7 +677,9 @@ def upsert_output_artifact(
         used_findings=used_findings,
         exception="",
         notes=notes,
-        evidence_hash=evidence_hash,
+        previous_review=existing.get("independent_review"),
+        current_hash=current_hash,
+        review_scope=scope,
         review_basis_path=review_basis_path,
         review_basis_sha256=review_basis_sha256,
     )
@@ -750,7 +760,6 @@ def upsert_work_artifact(
     )
     covered_by = feeds[0] if existing["review_scope"] == "covered_by_synthesis" and feeds else ""
     reviewed_hash = current_hash if review_status in {"reviewed", "reviewed_with_notes"} else ""
-    evidence_hash = current_hash if existing["review_scope"] == "covered_by_synthesis" else ""
     review_basis_sha256 = ""
     if review_basis_path:
         basis_path = validate_artifact_rel_path(review_basis_path, round_dir)
@@ -765,7 +774,9 @@ def upsert_work_artifact(
         used_findings=used_findings,
         exception="",
         notes=notes,
-        evidence_hash=evidence_hash,
+        previous_review=existing.get("independent_review"),
+        current_hash=current_hash,
+        review_scope=existing["review_scope"],
         review_basis_path=review_basis_path,
         review_basis_sha256=review_basis_sha256,
     )
@@ -882,6 +893,12 @@ def apply_artifact_registration_sidecars(manifest: dict[str, Any], round_dir: Pa
         artifact_path = loaded.get("artifact_path")
         if not isinstance(artifact_path, str) or not artifact_path:
             raise ValueError(f"{path.relative_to(round_dir).as_posix()}: artifact_path must be a non-empty string")
+        if str(loaded.get("used_findings") or "").strip():
+            raise ValueError(
+                f"{path.relative_to(round_dir).as_posix()}: remove used_findings from the sidecar and use "
+                f"scripts/register-review-artifact {manifest['case_id']} {manifest['round_id']} "
+                f"{artifact_path} --used-findings <summary> instead"
+            )
         feeds = _string_list(loaded.get("feeds"))
         defaults = registration_defaults(
             artifact_path,
@@ -908,7 +925,7 @@ def apply_artifact_registration_sidecars(manifest: dict[str, Any], round_dir: Pa
             evidence_refs=_string_list(loaded.get("evidence_refs")),
             handoff_refs=_string_list(loaded.get("handoff_refs")),
             check_refs=_string_list(loaded.get("check_refs")),
-            used_findings=str(loaded.get("used_findings") or ""),
+            used_findings="",
             review_basis_path=str(loaded.get("review_basis_path") or ""),
             notes=str(loaded.get("notes") or ""),
         )
@@ -970,7 +987,11 @@ def apply_review_approval_records(manifest: dict[str, Any], round_dir: Path) -> 
                     "notes": f"Imported from structured approval record `{approval_rel_path}`.",
                 }
             ]
-        artifact["independent_review"] = review_record_from_approval(payload, approval_rel_path)
+        review = review_record_from_approval(payload, approval_rel_path)
+        selection = recorded_selection(artifact.get("independent_review"))
+        if selection.get("evidence_hash"):
+            review.update(selection)
+        artifact["independent_review"] = review
         limitations = artifact.get("limitations")
         existing_limitations = (
             [item for item in limitations if isinstance(item, str)] if isinstance(limitations, list) else []

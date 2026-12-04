@@ -5,8 +5,8 @@ repo_root="$(git rev-parse --show-toplevel)"
 case_id="__register_review_artifact_smoke_$$"
 round_id="round-a"
 round_dir="$repo_root/cases/$case_id/rounds/$round_id"
-out_file="/tmp/register-review-artifact-smoke.$$.out"
-err_file="/tmp/register-review-artifact-smoke.$$.err"
+out_file="${TMPDIR:-/tmp}/register-review-artifact-smoke.$$.out"
+err_file="${TMPDIR:-/tmp}/register-review-artifact-smoke.$$.err"
 
 cleanup() {
   rm -f "$out_file" "$err_file"

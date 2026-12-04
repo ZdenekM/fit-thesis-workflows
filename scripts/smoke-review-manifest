@@ -473,9 +473,9 @@ PY
 expect_success() {
   local name="$1"
   shift
-  if ! "$@" >/tmp/check-review-manifest.out 2>/tmp/check-review-manifest.err; then
+  if ! "$@" >"${TMPDIR:-/tmp}/check-review-manifest.out" 2>"${TMPDIR:-/tmp}/check-review-manifest.err"; then
     echo "Expected success but failed: $name" >&2
-    cat /tmp/check-review-manifest.err >&2
+    cat "${TMPDIR:-/tmp}/check-review-manifest.err" >&2
     exit 1
   fi
 }
@@ -483,9 +483,9 @@ expect_success() {
 expect_failure() {
   local name="$1"
   shift
-  if "$@" >/tmp/check-review-manifest.out 2>/tmp/check-review-manifest.err; then
+  if "$@" >"${TMPDIR:-/tmp}/check-review-manifest.out" 2>"${TMPDIR:-/tmp}/check-review-manifest.err"; then
     echo "Expected failure but passed: $name" >&2
-    cat /tmp/check-review-manifest.out >&2
+    cat "${TMPDIR:-/tmp}/check-review-manifest.out" >&2
     exit 1
   fi
 }
