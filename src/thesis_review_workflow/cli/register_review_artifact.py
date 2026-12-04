@@ -6,6 +6,7 @@ import argparse
 from datetime import datetime, timezone
 from typing import Any
 
+from thesis_review_workflow.agent_coverage import artifact_by_path, first_recorded_generator
 from thesis_review_workflow.cli.check_review_manifest import KNOWN_REVIEW_SCOPES, KNOWN_REVIEW_STATUSES
 from thesis_review_workflow.cli.context import (
     repo_root,
@@ -40,13 +41,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("artifact_path")
     parser.add_argument("--preset", choices=("auto", "none"), default="auto")
     parser.add_argument("--role")
-    parser.add_argument("--agent", default="not_recorded")
+    parser.add_argument("--agent")
     parser.add_argument("--provider", default="", help="Provider that produced this artifact (e.g. codex, claude).")
-    parser.add_argument("--contribution", default="generation")
+    parser.add_argument("--contribution")
     parser.add_argument("--review-scope")
     parser.add_argument("--review-status")
-    parser.add_argument("--reviewer-role", default="not_recorded")
-    parser.add_argument("--reviewer-agent", default="not_recorded")
+    parser.add_argument("--reviewer-role", default="")
+    parser.add_argument("--reviewer-agent", default="")
     parser.add_argument("--reviewed-at", default="")
     parser.add_argument("--limitation", action="append", default=[])
     parser.add_argument("--feeds", action="append", default=[])
@@ -67,7 +68,9 @@ def valid_choices(values: set[str]) -> str:
     return ", ".join(sorted(values))
 
 
-def registration_options(args: argparse.Namespace) -> tuple[dict[str, Any] | None, list[str]]:
+def registration_options(
+    args: argparse.Namespace, existing: dict[str, Any] | None = None
+) -> tuple[dict[str, Any] | None, list[str]]:
     errors: list[str] = []
     auto_input_refs, auto_evidence_refs, auto_handoff_refs, unknown_refs = classify_dependency_refs(args.ref)
     for ref in unknown_refs:
@@ -102,7 +105,18 @@ def registration_options(args: argparse.Namespace) -> tuple[dict[str, Any] | Non
     if errors:
         return None, errors
 
-    if args.preset == "auto":
+    agent = args.agent or "not_recorded"
+    if existing is not None:
+        review_scope = args.review_scope
+        review_status = args.review_status
+        role = agent = ""
+        if args.role or args.agent or args.contribution or args.provider:
+            previous_role, previous_agent = first_recorded_generator(existing)
+            if previous_role == "not_recorded" and existing.get("skills"):
+                previous_role = existing["skills"][0]
+            role = args.role or existing.get("role") or previous_role
+            agent = args.agent or existing.get("agent") or previous_agent
+    elif args.preset == "auto":
         defaults = registration_defaults(
             args.artifact_path,
             feeds=args.feeds,
@@ -120,7 +134,7 @@ def registration_options(args: argparse.Namespace) -> tuple[dict[str, Any] | Non
 
     if review_scope is not None and review_scope not in KNOWN_REVIEW_SCOPES:
         errors.append(f"--review-scope must be one of: {valid_choices(KNOWN_REVIEW_SCOPES)}")
-    if review_status not in KNOWN_REVIEW_STATUSES:
+    if review_status is not None and review_status not in KNOWN_REVIEW_STATUSES:
         errors.append(f"--review-status must be one of: {valid_choices(KNOWN_REVIEW_STATUSES)}")
     if errors:
         return None, errors
@@ -128,8 +142,9 @@ def registration_options(args: argparse.Namespace) -> tuple[dict[str, Any] | Non
     return (
         {
             "role": role,
+            "agent": agent,
             "review_scope": review_scope,
-            "review_status": review_status,
+            "review_status": review_status or "",
             "input_refs": input_refs,
             "evidence_refs": evidence_refs,
             "handoff_refs": handoff_refs,
@@ -148,21 +163,21 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path = round_dir / MANIFEST_REL
 
     try:
-        options, option_errors = registration_options(args)
+        manifest = ensure_manifest(load_manifest(manifest_path), args.case_id, round_id)
+        options, option_errors = registration_options(args, artifact_by_path(manifest).get(args.artifact_path))
         if option_errors:
             for error in option_errors:
                 print(f"ERROR: {error}")
             return 1
         assert options is not None
-        manifest = ensure_manifest(load_manifest(manifest_path), args.case_id, round_id)
         register_artifact(
             manifest,
             round_dir,
             args.artifact_path,
             role=options["role"],
-            agent=args.agent,
+            agent=options["agent"],
             provider=args.provider,
-            contribution=args.contribution,
+            contribution=args.contribution or "generation",
             review_scope=options["review_scope"],
             review_status=options["review_status"],
             reviewer_role=args.reviewer_role,

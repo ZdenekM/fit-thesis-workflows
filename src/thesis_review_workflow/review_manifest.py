@@ -23,7 +23,7 @@ from thesis_review_workflow.review_approvals import (
 )
 from thesis_review_workflow.review_packets import COMMON_BRIEFING_REL
 from thesis_review_workflow.submission_bundle import SUBMISSION_BUNDLE_MATERIALIZATION_REL
-from thesis_review_workflow.work_artifacts import artifact_kind, sha256_file
+from thesis_review_workflow.work_artifacts import artifact_kind, has_concrete_findings, sha256_file
 
 MANIFEST_REL = Path("work/review_manifest.json")
 SCHEMA_VERSION = "review-manifest-v1"
@@ -259,9 +259,11 @@ def generated_record(role: str, agent: str, contribution: str, notes: str, provi
 
 
 def recorded_selection(review: Any) -> dict[str, str]:
-    if not isinstance(review, dict) or str(review.get("used_findings") or "").strip() in {"", "not_recorded"}:
+    if not isinstance(review, dict) or not has_concrete_findings(review):
         return {}
-    return {key: review[key] for key in ("used_findings", "evidence_hash") if key in review}
+    if not str(review.get("evidence_hash") or "").strip():
+        return {}
+    return {"used_findings": review["used_findings"], "evidence_hash": review["evidence_hash"]}
 
 
 def review_record(
@@ -271,7 +273,7 @@ def review_record(
     reviewer_agent: str,
     reviewed_at: str,
     reviewed_hash: str,
-    covered_by: str,
+    feeds: list[str],
     used_findings: str,
     previous_review: Any,
     current_hash: str,
@@ -280,17 +282,21 @@ def review_record(
     notes: str,
     review_basis_path: str = "",
     review_basis_sha256: str = "",
-) -> dict[str, str]:
+) -> dict[str, Any]:
+    previous = previous_review if isinstance(previous_review, dict) else {}
+    retained = {} if status else previous
+    covered_by = feeds[0] if feeds else previous.get("covered_by_artifact", "")
     record = {
-        "status": status or "not_recorded",
-        "reviewer_role": reviewer_role or "not_recorded",
-        "reviewer_agent": reviewer_agent or "not_recorded",
-        "reviewed_at": reviewed_at,
-        "reviewed_hash": reviewed_hash,
-        "covered_by_artifact": covered_by,
+        **retained,
+        "status": status or retained.get("status", "not_recorded"),
+        "reviewer_role": reviewer_role or retained.get("reviewer_role", "not_recorded"),
+        "reviewer_agent": reviewer_agent or retained.get("reviewer_agent", "not_recorded"),
+        "reviewed_at": reviewed_at or retained.get("reviewed_at", ""),
+        "reviewed_hash": reviewed_hash or retained.get("reviewed_hash", ""),
+        "covered_by_artifact": covered_by if review_scope == "covered_by_synthesis" else "",
         "used_findings": used_findings,
-        "exception": exception,
-        "notes": notes,
+        "exception": exception or retained.get("exception", ""),
+        "notes": notes or retained.get("notes", ""),
     }
     if used_findings.strip():
         record["evidence_hash"] = current_hash
@@ -649,7 +655,6 @@ def upsert_output_artifact(
         scope = "internal_only"
     else:
         scope = review_scope or str(existing.get("review_scope") or default_scope)
-    covered_by = feeds[0] if scope == "covered_by_synthesis" and feeds else ""
     reviewed_hash = current_hash if review_status in {"reviewed", "reviewed_with_notes"} else ""
     review_basis_sha256 = ""
     if review_basis_path:
@@ -663,17 +668,18 @@ def upsert_output_artifact(
         existing["skills"] = skills
     existing["artifact_sha256"] = current_hash
     existing["review_scope"] = scope
-    existing["generated_by"] = append_unique_generated(
-        existing.get("generated_by"),
-        generated_record(role, agent, contribution, notes, provider=provider),
-    )
+    if role or agent:
+        existing["generated_by"] = append_unique_generated(
+            existing.get("generated_by"),
+            generated_record(role, agent, contribution, notes, provider=provider),
+        )
     existing["independent_review"] = review_record(
         status=review_status,
         reviewer_role=reviewer_role,
         reviewer_agent=reviewer_agent,
         reviewed_at=reviewed_at,
         reviewed_hash=reviewed_hash,
-        covered_by=covered_by,
+        feeds=feeds,
         used_findings=used_findings,
         exception="",
         notes=notes,
@@ -754,11 +760,11 @@ def upsert_work_artifact(
     existing["review_scope"] = review_scope or existing.get("review_scope") or "internal_only"
     if role and role != "not_recorded":
         existing["skills"] = append_unique(existing.get("skills"), [role])
-    existing["generated_by"] = append_unique_generated(
-        existing.get("generated_by"),
-        generated_record(role, agent, contribution, notes, provider=provider),
-    )
-    covered_by = feeds[0] if existing["review_scope"] == "covered_by_synthesis" and feeds else ""
+    if role or agent:
+        existing["generated_by"] = append_unique_generated(
+            existing.get("generated_by"),
+            generated_record(role, agent, contribution, notes, provider=provider),
+        )
     reviewed_hash = current_hash if review_status in {"reviewed", "reviewed_with_notes"} else ""
     review_basis_sha256 = ""
     if review_basis_path:
@@ -770,7 +776,7 @@ def upsert_work_artifact(
         reviewer_agent=reviewer_agent,
         reviewed_at=reviewed_at,
         reviewed_hash=reviewed_hash,
-        covered_by=covered_by,
+        feeds=feeds,
         used_findings=used_findings,
         exception="",
         notes=notes,
@@ -988,9 +994,8 @@ def apply_review_approval_records(manifest: dict[str, Any], round_dir: Path) -> 
                 }
             ]
         review = review_record_from_approval(payload, approval_rel_path)
-        selection = recorded_selection(artifact.get("independent_review"))
-        if selection.get("evidence_hash"):
-            review.update(selection)
+        review["used_findings"] = ""
+        review.update(recorded_selection(artifact.get("independent_review")))
         artifact["independent_review"] = review
         limitations = artifact.get("limitations")
         existing_limitations = (

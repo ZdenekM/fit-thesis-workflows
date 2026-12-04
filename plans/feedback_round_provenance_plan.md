@@ -383,6 +383,17 @@ Serves: Decision Log F1 of the intent round (promotion half).
   above; no path re-binds an old summary; the moved check is stricter. Residuals (low): a selection
   cannot be dropped deliberately; an approval payload with `used_findings` and no recorded hash
   leaves an unbound summary (no current flow outside covered records).
+- 2026-12-04, Slices 2 and 6 batched Codex round (`scripts/agent-review --profile slice-review`,
+  gpt-6.2-astra xhigh, on fb55713..4c57d14; Codex authored the code of both slices; maintainer
+  artifact `.ai/local/review-provenance-slices26-codex.json`, citations 6/6). All accepted; fixes
+  get a narrow subagent recheck, not a second Codex round.
+  - F1 high, an approval summary without a hash got the edited file's hash on rebuild: a selection
+    travels only as a summary-and-hash pair; a rebuild never fills the hash of a concrete summary.
+  - F4 medium, a concrete selection without a hash passed complete validation: now fails it.
+  - F2, F3 medium, the printed re-select command reset scope, target and status (quantitative
+    coverage, silent similarity assessment): a re-registration changes only the flags passed.
+  - F5 medium, the supervisor-report skill still offered a sidecar for synthesis use: CLI step named.
+  - F6 low, the generator-role test skipped `--feeds`: passes the synthesis target and asserts it.
 
 ## Final Audit
 

@@ -97,7 +97,10 @@ def test_cli_registration_records_each_generator_role(tmp_path: Path, monkeypatc
         path = round_dir / spec.evidence_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
-        result = register_review_artifact.main(["case-a", "round-a", spec.evidence_path, "--agent", "producer-a"])
+        args = ["case-a", "round-a", spec.evidence_path, "--agent", "producer-a"]
+        for target in spec.required_for:
+            args.extend(["--feeds", target])
+        result = register_review_artifact.main(args)
         if result:
             failures.append(f"{spec.role}: registration returned {result}")
             continue
@@ -105,10 +108,45 @@ def test_cli_registration_records_each_generator_role(tmp_path: Path, monkeypatc
         artifact = agent_coverage.artifact_by_path(manifest).get(spec.evidence_path, {})
         if spec.skill not in artifact.get("skills", []):
             failures.append(f"{spec.role}: missing skill {spec.skill} in {spec.evidence_path}")
+        if artifact.get("feeds") != list(spec.required_for):
+            failures.append(f"{spec.role}: unexpected feeds {artifact.get('feeds')!r}")
+        covered_by = artifact.get("independent_review", {}).get("covered_by_artifact")
+        if spec.required_for and covered_by != spec.required_for[0]:
+            failures.append(f"{spec.role}: expected coverage by {spec.required_for[0]}")
         role, agent = agent_coverage.first_recorded_generator(artifact)
         if role == "not_recorded" or not agent_coverage.role_label_matches(role, spec) or agent != "producer-a":
             failures.append(f"{spec.role}: unexpected generator role={role!r}, agent={agent!r}")
     assert not failures, "\n".join(failures)
+
+
+def test_cli_reselects_quantitative_claims_without_changing_registration(tmp_path: Path, monkeypatch) -> None:
+    round_dir = make_final_round(tmp_path)
+    monkeypatch.setattr(register_review_artifact, "repo_root", lambda: tmp_path / "repo")
+    evidence = agent_coverage.QUANTITATIVE_CLAIMS_REL
+    target = "outputs/feedback_student.md"
+    args = ["case-a", "round-a", evidence]
+    manifest_path = round_dir / review_manifest.MANIFEST_REL
+    write_json(round_dir / evidence, {"claims": ["Q1"]})
+    registration = [*args, "--feeds", target, "--agent", "quant-agent", "--used-findings", "Q1"]
+    assert register_review_artifact.main(registration) == 0
+    record = review_manifest.load_manifest(manifest_path)["supporting_work_artifacts"][0]
+    assert record["role"] == "thesis-quantitative-claims-review"
+    assert record["agent"] == "quant-agent"
+    assert record["review_scope"] == "covered_by_synthesis"
+    assert record["feeds"] == [target]
+    assert record["independent_review"]["covered_by_artifact"] == target
+    assert record["independent_review"]["status"] == "not_required"
+
+    write_json(round_dir / evidence, {"claims": ["Q2"]})
+    assert register_review_artifact.main([*args, "--used-findings", "Q2"]) == 0
+    current_hash = agent_coverage.sha256_file(round_dir / evidence)
+    record["artifact_sha256"] = current_hash
+    record["independent_review"].update(used_findings="Q2", evidence_hash=current_hash)
+    assert review_manifest.load_manifest(manifest_path)["supporting_work_artifacts"] == [record]
+
+    assert register_review_artifact.main([*args, "--review-status", "draft"]) == 0
+    record["independent_review"]["status"] = "draft"
+    assert review_manifest.load_manifest(manifest_path)["supporting_work_artifacts"] == [record]
 
 
 def make_opponent_final_round(tmp_path: Path) -> Path:
@@ -463,28 +501,42 @@ def test_agent_coverage_requires_theses_similarity_review_for_final_outputs(tmp_
     assert warnings == []
 
 
-def test_agent_coverage_accepts_structured_theses_similarity_assessment_for_silent_evidence(tmp_path: Path) -> None:
+def test_agent_coverage_keeps_silent_similarity_evidence_after_cli_reselection(tmp_path: Path, monkeypatch) -> None:
     round_dir = make_supervisor_report_final_round(tmp_path)
     assessment_hash = write_silent_theses_similarity_assessment(round_dir)
-    manifest = {
-        "inputs": [{"path": THESES_SIMILARITY_REPORT_REL, "kind": "pdf"}],
-        "supporting_work_artifacts": [
-            {
-                "path": THESES_SIMILARITY_ASSESSMENT_REL,
-                "artifact_sha256": assessment_hash,
-                "review_scope": "covered_by_synthesis",
-                "skills": ["thesis-theses-similarity-review"],
-                "generated_by": [{"role": "thesis-theses-similarity-review", "agent": "agent-sim"}],
-                "independent_review": {
-                    "status": "not_required",
-                    "covered_by_artifact": "outputs/vedouci_posudek_revidovany.md",
-                    "used_findings": THESES_SIMILARITY_SILENT_USED_FINDINGS,
-                    "evidence_hash": assessment_hash,
-                },
-            }
-        ],
-        "artifacts": [reviewed_supervisor_report_artifact(round_dir)],
-    }
+    manifest_path = round_dir / review_manifest.MANIFEST_REL
+    write_json(
+        manifest_path,
+        {
+            "inputs": [{"path": THESES_SIMILARITY_REPORT_REL, "kind": "pdf"}],
+            "artifacts": [reviewed_supervisor_report_artifact(round_dir)],
+        },
+    )
+    monkeypatch.setattr(register_review_artifact, "repo_root", lambda: tmp_path / "repo")
+    args = ["case-a", "round-a", THESES_SIMILARITY_ASSESSMENT_REL]
+    select = ["--used-findings", THESES_SIMILARITY_SILENT_USED_FINDINGS]
+    registration = [
+        *args,
+        "--role",
+        "thesis-theses-similarity-review",
+        "--agent",
+        "agent-sim",
+        "--review-scope",
+        "covered_by_synthesis",
+        "--review-status",
+        "not_required",
+        "--feeds",
+        "outputs/vedouci_posudek_revidovany.md",
+        *select,
+    ]
+    assert register_review_artifact.main(registration) == 0
+    assert register_review_artifact.main([*args, *select]) == 0
+    manifest = review_manifest.load_manifest(manifest_path)
+    record = manifest["supporting_work_artifacts"][0]
+    assert record["role"] == "thesis-theses-similarity-review"
+    assert record["agent"] == "agent-sim"
+    assert record["independent_review"]["status"] == "not_required"
+    assert record["independent_review"]["evidence_hash"] == assessment_hash
 
     specs = agent_coverage.inferred_role_specs(round_dir, manifest)
     coverage = agent_coverage.build_coverage("case-a", "round-a", round_dir, manifest)
@@ -495,6 +547,8 @@ def test_agent_coverage_accepts_structured_theses_similarity_assessment_for_sile
     role = next(item for item in coverage["roles"] if item["role"] == "theses_similarity")
     assert role["output_evidence"] == [THESES_SIMILARITY_ASSESSMENT_REL]
     assert role["generator_role"] == "thesis-theses-similarity-review"
+    assert role["generator_agent"] == "agent-sim"
+    assert role["coverage_satisfied_by"] == "silent_internal_evidence"
     assert errors == []
     assert warnings == []
 

@@ -385,6 +385,17 @@ def collect_supporting_work_artifacts(round_dir: Path) -> list[dict[str, str]]:
     return records
 
 
+def has_concrete_findings(review: dict[str, Any]) -> bool:
+    return str(review.get("used_findings") or "").strip() not in {"", "not_recorded"}
+
+
+def reselect_command(path: str, case_id: str | None, round_id: str | None) -> str:
+    return (
+        f"scripts/register-review-artifact {case_id or '<case-id>'} {round_id or '<round-id>'} "
+        f"{path} --used-findings <summary>"
+    )
+
+
 def check_selection_hash(
     record: dict[str, Any],
     current_hash: str,
@@ -396,19 +407,16 @@ def check_selection_hash(
     if not isinstance(review, dict):
         return
     evidence_hash = str(review.get("evidence_hash") or "").strip()
-    if not evidence_hash or evidence_hash == current_hash:
+    if evidence_hash == current_hash:
         return
     covered = record.get("review_scope") == "covered_by_synthesis"
     path = record["path"]
     covered_output = covered and path.startswith("outputs/")
-    if not covered_output and str(review.get("used_findings") or "").strip() in {"", "not_recorded"}:
+    if not has_concrete_findings(review) and not covered_output:
         return
     label = "covered_by_synthesis " if covered else ""
-    errors.append(
-        f"{path}: {label}evidence_hash does not match current artifact_sha256; re-select with "
-        f"scripts/register-review-artifact {case_id or '<case-id>'} {round_id or '<round-id>'} "
-        f"{path} --used-findings <summary>"
-    )
+    issue = "does not match current artifact_sha256" if evidence_hash else "is missing"
+    errors.append(f"{path}: {label}evidence_hash {issue}; re-select with {reselect_command(path, case_id, round_id)}")
 
 
 def validate_supporting_work_artifacts(

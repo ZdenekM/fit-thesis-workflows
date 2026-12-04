@@ -55,7 +55,12 @@ from thesis_review_workflow.review_packets import ATTESTED_SCOPES
 from thesis_review_workflow.supervisor_report_calibration import supervisor_report_calibration_profile_check_targets
 from thesis_review_workflow.theses_checker_summary import THESES_CHECKER_SUMMARY_REL, round_uses_theses_checker_summary
 from thesis_review_workflow.theses_similarity import theses_similarity_check_targets, theses_similarity_evidence_present
-from thesis_review_workflow.work_artifacts import check_selection_hash, validate_supporting_work_artifacts
+from thesis_review_workflow.work_artifacts import (
+    check_selection_hash,
+    has_concrete_findings,
+    reselect_command,
+    validate_supporting_work_artifacts,
+)
 
 ABSOLUTE_PATH_RE = re.compile(r"(?<!\w)/(?:home|Users|tmp|var|workspace|mnt)/[^\s)\"']*")
 MANIFEST_REL = "work/review_manifest.json"
@@ -684,21 +689,18 @@ def artifact_review_ok(
 
     if scope == "covered_by_synthesis":
         covered_by = review.get("covered_by_artifact")
-        used_findings = str(review.get("used_findings", "")).strip()
-        evidence_hash = str(review.get("evidence_hash", "")).strip()
         if not covered_by:
             errors.append(f"{path}: covered_by_synthesis requires covered_by_artifact")
         elif covered_by not in artifacts_by_path:
             errors.append(f"{path}: covered_by_artifact is not present in manifest: {covered_by}")
-        if not used_findings or used_findings == "not_recorded":
+        if not has_concrete_findings(review):
             if require_complete:
                 errors.append(
-                    f"{path}: covered_by_synthesis requires a concrete used_findings summary in closeout mode"
+                    f"{path}: covered_by_synthesis requires a concrete used_findings summary in closeout mode; "
+                    f"re-select with {reselect_command(path, case_id, round_id)}"
                 )
             else:
                 warnings.append(f"{path}: covered_by_synthesis has no concrete used_findings summary")
-        if require_complete and not evidence_hash:
-            errors.append(f"{path}: covered_by_synthesis requires evidence_hash in closeout mode")
 
     generated = artifact.get("generated_by")
     if not isinstance(generated, list) or not generated:

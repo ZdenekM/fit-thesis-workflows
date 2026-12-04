@@ -1400,6 +1400,22 @@ def test_init_manifest_rejects_used_findings_written_for_older_evidence(tmp_path
     assert any("evidence_hash does not match current artifact_sha256" in error for error in errors)
 
 
+@pytest.mark.parametrize("already_covered", [False, True])
+def test_rebuild_does_not_bind_an_unhashed_output_selection(tmp_path: Path, already_covered: bool) -> None:
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    manifest = _register_revision_diff_without_feeds(round_dir)
+    entry = manifest["artifacts"][0]
+    del entry["independent_review"]["evidence_hash"]
+    if already_covered:
+        entry["review_scope"] = "covered_by_synthesis"
+        entry["independent_review"]["covered_by_artifact"] = "outputs/feedback_student.md"
+
+    rebuilt = output_artifacts(round_dir, manifest)
+    errors = _closeout_errors(round_dir, rebuilt)
+    command = "scripts/register-review-artifact case-a round-a outputs/revision_diff.md --used-findings <summary>"
+    assert any(command in error for error in errors)
+
+
 def test_init_manifest_marks_changed_helper_target_set_stale() -> None:
     generated = [
         {
@@ -2931,6 +2947,109 @@ def test_rebuild_rejects_selection_in_registration_sidecar(tmp_path: Path, monke
     command = "scripts/register-review-artifact case-a round-a outputs/code_quality_review.md --used-findings <summary>"
     assert command in str(exc.value)
     assert not (round_dir / "work/review_manifest.json").exists()
+
+
+def test_feeds_only_registration_after_retired_approval_requires_reselection(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    path = "outputs/evidence.md"
+    target = "outputs/synthesis.md"
+    approval_path = "work/reviews/evidence_review.json"
+    evidence = round_dir / path
+    evidence.parent.mkdir(parents=True)
+    evidence.write_text("Original evidence", encoding="utf-8")
+    (round_dir / target).write_text("Synthesis", encoding="utf-8")
+    approval = round_dir / approval_path
+    approval.parent.mkdir(parents=True)
+    approval.write_text(
+        json.dumps(
+            {
+                "workflow_profile": "evidence",
+                "reviewer_role": "reviewer",
+                "reviewer_agent": "reader",
+                "verdict": "approved",
+                "blocking_findings_count": 0,
+                "reviewed_artifact_path": path,
+                "reviewed_artifact_sha256": sha256_file(evidence),
+                "review_basis_path": path,
+                "review_basis_sha256": sha256_file(evidence),
+                "checks_observed": [],
+                "limitations": [],
+                "timestamp": "2026-05-11T00:00:00Z",
+                "used_findings": "Finding from the original evidence",
+            }
+        ),
+        encoding="utf-8",
+    )
+    for module in (register_review_artifact, init_review_manifest, check_review_manifest):
+        monkeypatch.setattr(module, "repo_root", lambda: tmp_path)
+    args = ["case-a", "round-a"]
+    monkeypatch.setattr(sys, "argv", ["init-review-manifest", *args])
+    assert (
+        register_review_artifact.main([*args, path, "--review-scope", "covered_by_synthesis", "--feeds", target]) == 0
+    )
+    assert init_review_manifest.main() == 0
+    manifest = json.loads((round_dir / "work/review_manifest.json").read_text(encoding="utf-8"))
+    review = next(item["independent_review"] for item in manifest["artifacts"] if item["path"] == path)
+    assert review["approval_record_path"] == approval_path
+    assert review.get("used_findings") != "Finding from the original evidence"
+
+    evidence.write_text("Edited evidence", encoding="utf-8")
+    approval.unlink()
+    assert register_review_artifact.main([*args, path, "--feeds", target]) == 0
+    assert init_review_manifest.main() == 0
+    assert check_review_manifest.main(["check-review-manifest", "--require-complete", *args]) == 1
+    command = f"scripts/register-review-artifact case-a round-a {path} --used-findings <summary>"
+    assert command in capsys.readouterr().err
+
+
+def test_complete_validation_requires_hash_for_concrete_selections(tmp_path: Path, monkeypatch, capsys) -> None:
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    output = "outputs/evidence.md"
+    work = "work/quantitative_claims.json"
+    (round_dir / "outputs").mkdir(parents=True)
+    (round_dir / "work").mkdir()
+    (round_dir / output).write_text("Evidence.", encoding="utf-8")
+    (round_dir / work).write_text(
+        json.dumps(
+            {
+                "schema_version": "quantitative-claims-v1",
+                "case_id": "case-a",
+                "round_id": "round-a",
+                "generated_at": "2026-05-11T00:00:00Z",
+                "producer_type": "agent",
+                "producer_role": "thesis-quantitative-claims-review",
+                "producer_agent": "reader",
+                "authorization_note": "Authorized for the round.",
+                "source_refs": [output],
+                "claims": [],
+                "limitations": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    for module in (register_review_artifact, init_review_manifest, check_review_manifest):
+        monkeypatch.setattr(module, "repo_root", lambda: tmp_path)
+    args = ["case-a", "round-a"]
+    assert register_review_artifact.main([*args, output, "--used-findings", "Output selection"]) == 0
+    assert register_review_artifact.main([*args, work, "--feeds", output, "--used-findings", "Work selection"]) == 0
+    monkeypatch.setattr(sys, "argv", ["init-review-manifest", *args])
+    assert init_review_manifest.main() == 0
+    manifest_path = round_dir / "work/review_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for key, path in (("artifacts", output), ("supporting_work_artifacts", work)):
+        record = next(item for item in manifest[key] if item["path"] == path)
+        if path == work:
+            assert record["review_scope"] == "covered_by_synthesis"
+        del record["independent_review"]["evidence_hash"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    assert check_review_manifest.main(["check-review-manifest", *args]) == 0
+    assert check_review_manifest.main(["check-review-manifest", "--require-complete", *args]) == 1
+    diagnostics = capsys.readouterr().err
+    for path in (output, work):
+        assert f"scripts/register-review-artifact case-a round-a {path} --used-findings <summary>" in diagnostics
 
 
 @pytest.mark.parametrize(

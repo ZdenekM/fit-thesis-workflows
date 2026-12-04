@@ -63,7 +63,7 @@ from thesis_review_workflow.theses_similarity import (
     theses_similarity_check_targets,
     theses_similarity_evidence_present,
 )
-from thesis_review_workflow.work_artifacts import collect_supporting_work_artifacts
+from thesis_review_workflow.work_artifacts import collect_supporting_work_artifacts, has_concrete_findings
 
 MANIFEST_REL = Path("work/review_manifest.json")
 INTERNAL_EVIDENCE = internal_evidence_filenames()
@@ -373,18 +373,18 @@ def output_artifacts(round_dir: Path, existing: dict[str, Any]) -> list[dict[str
             # Registered without a synthesis target and upgraded here: keep a recorded
             # used_findings summary together with the hash it was written for, so the
             # closeout check fails it if the evidence changed after registration.
-            recorded = str(review.get("used_findings") or "").strip()
-            upgraded = default_review(effective_scope, covered_by, recorded or used_findings)
-            if recorded:
-                upgraded["evidence_hash"] = str(review.get("evidence_hash") or previous.get("artifact_sha256") or "")
-            review = upgraded
+            review = {**default_review(effective_scope, covered_by, used_findings), **recorded_selection(review)}
         elif effective_scope == "covered_by_synthesis" and not review.get("covered_by_artifact"):
             review = {
                 **review,
                 "covered_by_artifact": covered_by,
                 "used_findings": review.get("used_findings") or used_findings,
             }
-        if effective_scope == "covered_by_synthesis" and not review.get("evidence_hash"):
+        if (
+            effective_scope == "covered_by_synthesis"
+            and not review.get("evidence_hash")
+            and not has_concrete_findings(review)
+        ):
             review = {**review, "evidence_hash": current_hash}
         elif filename in REQUIRE_STANDALONE_REVIEW and review.get("status") == "not_required":
             review = {**default_review(effective_scope, "", ""), **recorded_selection(review)}

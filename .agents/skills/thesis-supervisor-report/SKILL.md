@@ -196,9 +196,13 @@ Cover these sections:
 - Keep internal paths, hashes, packet names, review state, and local workspace
   details out of official prose.
 - After role outputs are written, register them through
-  `scripts/register-review-artifact` or a role-plan sidecar before final
-  manifest refresh, so generator role, source hashes, checks, limitations, and
-  synthesis use are not reconstructed manually at closeout.
+  `scripts/register-review-artifact` (or a metadata-only role-plan sidecar)
+  before final manifest refresh, so generator role, source hashes, checks and
+  limitations are not reconstructed manually at closeout. Record synthesis use
+  for each evidence artifact the report uses with `scripts/register-review-artifact
+  <case-id> <round-id> <artifact> --feeds outputs/vedouci_posudek_revidovany.md
+  --used-findings <summary>`: the summary is bound to the file's bytes at that
+  call, and a sidecar carrying `used_findings` fails the refresh.
 - Post-review operator corrections belong in `work/review_deltas/*.json` via
   `scripts/record-review-delta`; material claim and evidence-challenge deltas
   reopen profile review, while style/preference deltas need a current approval

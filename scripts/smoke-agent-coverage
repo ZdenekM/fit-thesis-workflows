@@ -4,8 +4,8 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 case_prefix="__agent_coverage_smoke_$$"
 created_cases=()
-out_file="/tmp/agent-coverage-smoke.$$.out"
-err_file="/tmp/agent-coverage-smoke.$$.err"
+out_file="${TMPDIR:-/tmp}/agent-coverage-smoke.$$.out"
+err_file="${TMPDIR:-/tmp}/agent-coverage-smoke.$$.err"
 
 cleanup() {
   local case_id
