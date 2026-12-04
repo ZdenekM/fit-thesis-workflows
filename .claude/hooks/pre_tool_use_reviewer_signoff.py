@@ -41,8 +41,11 @@ def record_signoff() -> None:
     case, round_id = active_scope(root, payload.get("session_id", ""))
     if not is_valid_id(case) or not is_valid_id(round_id):
         return
-    # The cases directory may be a symlink. Keep the declared round below it.
-    round_dir = (root / "cases").resolve() / case / "rounds" / round_id
+    cases = root / "cases"
+    resolved_cases = cases.resolve()
+    if resolved_cases != cases and resolved_cases.is_relative_to(root):
+        return
+    round_dir = resolved_cases / case / "rounds" / round_id
     destination = round_dir / "work" / "reviews" / "signoffs" / f"{agent_id}.json"
     resolved_round = round_dir.resolve()
     if not round_dir.is_dir() or round_dir != resolved_round:

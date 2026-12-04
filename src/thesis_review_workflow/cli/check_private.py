@@ -63,20 +63,17 @@ PRIVATE_GITHUB_RE = re.compile(
 )
 
 
-def git_lines(root: Path, args: list[str]) -> list[str]:
+def git_tracked_paths(root: Path) -> list[str]:
     result = subprocess.run(
-        ["git", "-C", str(root), *args],
-        text=True,
-        encoding="utf-8",
-        errors="replace",
+        ["git", "-C", str(root), "ls-files", "-z"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
     )
     if result.returncode != 0:
         detail = result.stderr.strip() or result.stdout.strip()
-        raise RuntimeError(detail or f"git {' '.join(args)} failed")
-    return result.stdout.splitlines()
+        raise RuntimeError(detail.decode("utf-8", errors="replace") or "git ls-files failed")
+    return [path for path in result.stdout.decode("utf-8", errors="replace").split("\0") if path]
 
 
 def git_status_untracked(root: Path) -> list[str]:
@@ -131,7 +128,7 @@ def fail(title: str, paths: list[str]) -> int:
 def main() -> int:
     root = repo_root()
     try:
-        tracked = git_lines(root, ["ls-files"])
+        tracked = git_tracked_paths(root)
         untracked = git_status_untracked(root)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr)

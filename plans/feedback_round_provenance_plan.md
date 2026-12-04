@@ -237,6 +237,9 @@ Serves: Decision Log F1.
 - 2026-12-04: Slice 3 probe (temporary dump hook, one cheap reviewer subagent on a synthetic case):
   PostToolUse Read/Write and PreToolUse `SubagentHandback` of a reviewer subagent carry `agent_id`,
   `agent_type` and the file path or handback message; hooks edited mid-session take effect.
+- 2026-12-04: Slice 3 implemented (Codex write runs, read by the parent; skills by the parent). The
+  three smokes approve a Claude round through the hook; the feedback smoke refuses an approval after
+  a parent edit of the signed-off final with the hash-differs message.
 
 ## Decision Log
 
@@ -359,6 +362,30 @@ Serves: Decision Log F1.
   - Narrow re-check (1 Sonnet subagent): F1-F5 closed, no (a); (b) the hook's profile source and the
     `signed_at` format/tie rule were unspecified, (c) empty round and `agent_id` filename: all fixed
     in the charter.
+- 2026-12-04, Slice 3 internal round (2 Sonnet subagents, correctness and approach; Codex drafted
+  the code, so this is the independent review; maintainer artifact
+  `.ai/local/review-provenance-slice3-internal.md`). Nothing high. Accepted and fixed:
+  - omitting `--provider` skipped the gate (the Codex path passed none): the three profiles require an
+    explicit provider unless `--human-reviewer`; case-insensitive; callers pass `--provider codex`;
+  - containment compared resolved with unresolved paths: both resolved; symlinked `cases/` tested;
+  - every delta's stamp parsed strictly: only the reviewed artifact's deltas, naive = UTC;
+  - non-atomic hook write and silent errors: `os.replace`, one stderr line;
+  - no skill said how to fix a validator failure after the handback: SendMessage to the same
+    reviewer, whose next handback replaces the sign-off; docs: the sign-off binds file versions only.
+  Rejected: requiring a sign-off in the approval validator (approvals are judged against disk, so
+  every earlier Claude-approved round would fail). Residuals: a deliberately false provider, a
+  backdated delta stamp, and a same-second delta refused conservatively.
+- 2026-12-04, Slice 3 Codex round (`scripts/agent-review --profile slice-review`, gpt-6.2-astra
+  xhigh, on d02a168..02d6bec; Codex authored the slice; maintainer artifact
+  `.ai/local/review-provenance-slice3-codex.json`, citations 6/6). All accepted; fixes get a narrow
+  subagent recheck, not a second Codex round.
+  - F1 high, `--profile custom` could target a canonical approval path without sign-off: refused.
+  - F2 high, `cases` redirected into the repository stored sign-offs in a trackable directory: refused.
+  - F3 medium, `check-private` read `git ls-files` without `-z` and missed quoted non-ASCII paths.
+  - F4 medium, skills had the Codex reviewer run `init-review-manifest`, outside its allowed writes:
+    the parent refreshes the manifest and resumes the reviewer for the approval (all three skills).
+  - F5 medium, the Claude commands omitted `--review-basis`: added. F6 medium, a JSON before-snapshot
+    read as a delta blocked approvals: snapshot names skipped.
 
 ## Final Audit
 

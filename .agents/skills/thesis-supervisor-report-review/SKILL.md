@@ -100,12 +100,14 @@ and the limitations in its final message. The parent runs
 `scripts/check-supervisor-report` and
 `scripts/init-review-manifest --run-checks <case-id> [round-id]`, then writes
 the record with `scripts/write-review-approval --profile supervisor-report
---provider claude --run-id <the reviewer's agent id>` from that handback. The
+--provider claude --run-id <the reviewer's agent id> --review-basis <the basis it
+names>` from that handback. The
 handback froze the reviewed output and the draft
 (`work/reviews/signoffs/<agent id>.json`), and the writer refuses when either
 changed since, so leave the reviewed output exactly as you approve it before
 you finish. If a check fails after the handback, the parent sends its output to
-the same reviewer with SendMessage, and the next handback replaces the sign-off. Under Codex the reviewer does both.
+the same reviewer with SendMessage, and the next handback replaces the sign-off. Under Codex the reviewer
+writes the approval itself, after the parent's manifest refresh below.
 
 Material edits after review reopen draft state. The supervisor still must
 confirm grade, points, official text, and private student comment in
@@ -125,9 +127,13 @@ Supervisor-report review packets must list both owned outputs,
 [round-id]`. If that contract is absent, ask the parent session to regenerate
 packets before reviewing.
 
-Run `scripts/init-review-manifest --run-checks <case-id> [round-id]` after the
-reviewed output passes its checks and BEFORE the approval: the approval writer
-refuses until the manifest records those passed checks. The report is still not ready for IS until the human supervisor
+The parent runs `scripts/init-review-manifest --run-checks <case-id> [round-id]`
+after the reviewed output passes its checks and BEFORE the approval: the
+approval writer refuses until the manifest records those passed checks. The
+manifest is the parent's under either provider (the reviewer's allowed writes
+are the reviewed output and the approval record), so a Codex reviewer stops
+after the checks, hands back, and writes the approval when the parent resumes
+it. The report is still not ready for IS until the human supervisor
 confirms it with `scripts/confirm-supervisor-report` and
 `scripts/review-round-closeout --profile supervisor_report` passes.
 

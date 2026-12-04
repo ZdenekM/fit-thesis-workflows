@@ -19,6 +19,7 @@ from thesis_review_workflow.review_approvals import (
     validate_required_checks,
     validate_review_approval_payload,
 )
+from thesis_review_workflow.review_delta import review_delta_snapshot_rel
 
 
 def make_case(tmp_path: Path) -> Path:
@@ -229,6 +230,12 @@ def test_claude_approval_uses_the_matching_signoff(signed_feedback: Path) -> Non
     assert approval["run_id"] == "agent-1"
     final = signed_feedback / FEEDBACK_PROFILE.reviewed_artifact_path
     assert approval["reviewed_artifact_sha256"] == sha256_file(final)
+
+
+def test_json_before_snapshot_allows_claude_approval(signed_feedback: Path) -> None:
+    snapshot = review_delta_snapshot_rel(SIGNED_AT, "evidence_challenge", suffix=".json")
+    write_json(signed_feedback / snapshot, {"previous": "artifact contents"})
+    assert approve_feedback("--provider", "claude", "--run-id", "agent-1") == 0
 
 
 def test_approval_cannot_rebind_an_edit_during_payload_construction(signed_feedback: Path, monkeypatch) -> None:
@@ -1132,6 +1139,56 @@ def test_write_review_approval_rejects_missing_custom_fields(tmp_path: Path, mon
     result = write_review_approval.main(["--profile", "custom", "case-a", "round-a"])
 
     assert result == 1
+
+
+def approve_custom(approval_path: str, artifact: str) -> int:
+    return write_review_approval.main(
+        [
+            "case-a",
+            "round-a",
+            "--profile",
+            "custom",
+            "--approval-path",
+            approval_path,
+            "--reviewed-artifact",
+            artifact,
+            "--workflow-profile",
+            "standalone",
+            "--review-basis",
+            "work/feedback_student_draft.md",
+            "--reviewer-role",
+            "evidence-reviewer",
+            "--reviewer-agent",
+            "review-agent",
+            "--provider",
+            "claude",
+        ]
+    )
+
+
+@pytest.mark.parametrize("name", ["supervisor-feedback", "supervisor-report", "opponent-report-review"])
+@pytest.mark.parametrize("protected_field", ["approval", "artifact"])
+def test_custom_refuses_signoff_profile_paths(feedback_round: Path, name: str, protected_field: str, capsys) -> None:
+    profile = APPROVAL_PROFILES[name]
+    approval_path = profile.approval_path if protected_field == "approval" else "work/reviews/standalone_review.json"
+    artifact = profile.reviewed_artifact_path if protected_field == "artifact" else "outputs/standalone.md"
+    (feedback_round / artifact).write_text("Reviewed text", encoding="utf-8")
+    approval = feedback_round / approval_path
+    write_json(approval, {"reviewer_agent": "previous-reviewer"})
+    prior = approval.read_bytes()
+
+    assert approve_custom(approval_path, artifact) == 1
+    assert f"use --profile {name}" in capsys.readouterr().out
+    assert approval.read_bytes() == prior
+
+
+def test_custom_approval_for_unrelated_paths(feedback_round: Path) -> None:
+    artifact = "outputs/standalone.md"
+    approval = "work/reviews/standalone_review.json"
+    (feedback_round / artifact).write_text("Reviewed text", encoding="utf-8")
+    assert approve_custom(approval, artifact) == 0
+    record = json.loads((feedback_round / approval).read_text(encoding="utf-8"))
+    assert record["reviewed_artifact_path"] == artifact
 
 
 def test_write_review_approval_rejects_self_certified_checks(tmp_path: Path, monkeypatch) -> None:

@@ -96,6 +96,13 @@ def profile_from_args(args: argparse.Namespace, round_dir: Path) -> tuple[str, s
         ):
             if not is_safe_round_relative_path(value):
                 raise ValueError(f"{label} must be a safe round-relative path")
+        targets = {(round_dir / rel).resolve() for rel in (approval_path, args.reviewed_artifact)}
+        for reserved in APPROVAL_PROFILES.values():
+            if not reserved.claude_agent_type:
+                continue
+            for rel in (reserved.approval_path, reserved.reviewed_artifact_path):
+                if (round_dir / rel).resolve() in targets:
+                    raise ValueError(f"custom approval targets {rel}, use --profile {reserved.profile}")
         return (
             approval_path,
             args.workflow_profile,

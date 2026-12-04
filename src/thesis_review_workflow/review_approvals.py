@@ -207,7 +207,7 @@ def _require_signoff_after_deltas(round_dir: Path, artifact: str, signed_at: dat
     except OSError as exc:
         raise ValueError(f"unreadable review delta directory {REVIEW_DELTA_DIR_REL}. Re-run the review.") from exc
     for path in paths:
-        if not path.name.endswith(".json"):
+        if not path.name.endswith(".json") or path.name.endswith("-before.json"):
             continue
         rel = path.relative_to(round_dir).as_posix()
         try:

@@ -130,6 +130,18 @@ def symlink_or_skip(link: Path, target: Path, *, is_dir: bool) -> None:
         pytest.skip(f"Cannot create test symlink: {exc}")
 
 
+def test_cases_redirected_inside_repo_writes_nothing(tmp_path: Path) -> None:
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    symlink_or_skip(tmp_path / "cases", docs, is_dir=True)
+    (tmp_path / ROUND).mkdir(parents=True)
+    before = set(tmp_path.rglob("*"))
+
+    run_hook(tmp_path, handback())
+
+    assert set(tmp_path.rglob("*")) == before
+
+
 def test_signoff_under_symlinked_cases_passes_approval_gate(tmp_path: Path, monkeypatch) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()

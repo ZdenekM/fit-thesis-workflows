@@ -1,8 +1,34 @@
+import os
+import subprocess
+from pathlib import Path
+
+from thesis_review_workflow.cli import check_private
 from thesis_review_workflow.cli.check_private import (
     PRIVATE_MARKDOWN_RE,
     allowed_sensitive_tracked,
     is_sensitive_artifact,
 )
+
+
+def test_check_private_reports_tracked_signoff_under_unicode_path(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.chdir(tmp_path)
+    for key in list(os.environ):
+        if key.startswith("GIT_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "empty.gitconfig"))
+    subprocess.run(["git", "init", "-q", "--template="], check=True)
+    rel = "docs/příloha/work/reviews/signoffs/agent-1.json"
+    path = tmp_path / rel
+    path.parent.mkdir(parents=True)
+    path.write_text("{}\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-f", "--", rel], check=True)
+
+    assert check_private.main() == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "Potential private thesis artifacts are tracked outside ignored cases/:",
+        rel,
+    ]
 
 
 def test_reviewer_signoffs_are_private_in_any_tracked_tree() -> None:
