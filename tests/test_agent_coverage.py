@@ -2,7 +2,8 @@ import json
 from pathlib import Path
 from typing import cast
 
-from thesis_review_workflow import agent_coverage
+from thesis_review_workflow import agent_coverage, review_manifest
+from thesis_review_workflow.cli import register_review_artifact
 from thesis_review_workflow.theses_similarity import (
     THESES_SIMILARITY_ASSESSMENT_REL,
     THESES_SIMILARITY_EXTRACTED_TEXT_REL,
@@ -47,6 +48,67 @@ def make_final_round(tmp_path: Path) -> Path:
     final_output.parent.mkdir(parents=True)
     final_output.write_text("# Feedback\n", encoding="utf-8")
     return round_dir
+
+
+def make_generator_round(tmp_path: Path) -> Path:
+    round_dir = make_final_round(tmp_path)
+    for final_output in agent_coverage.FINAL_OUTPUTS:
+        (round_dir / final_output).touch()
+    for rel_path in (
+        "inputs/code/example.py",
+        "inputs/github/repository.json",
+        "inputs/media/figure.png",
+        "notes/literature.md",
+        THESES_SIMILARITY_REPORT_REL,
+    ):
+        path = round_dir / rel_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    write_json(round_dir / agent_coverage.QUANTITATIVE_CLAIMS_REL, {})
+    return round_dir
+
+
+def generator_specs(round_dir: Path) -> list[agent_coverage.RoleSpec]:
+    return [
+        spec
+        for spec in agent_coverage.inferred_role_specs(round_dir, {}).values()
+        if spec.coverage_kind == "generator" and spec.evidence_path != THESES_SIMILARITY_ASSESSMENT_REL
+    ]
+
+
+def test_cli_registration_records_each_generator_role(tmp_path: Path, monkeypatch) -> None:
+    round_dir = make_generator_round(tmp_path)
+    monkeypatch.setattr(register_review_artifact, "repo_root", lambda: tmp_path / "repo")
+    specs = generator_specs(round_dir)
+    expected_roles = {
+        "code_consistency",
+        "code_quality",
+        "github_intake",
+        "quantitative_claims",
+        "theses_similarity",
+        "figure_media",
+        "literature_citation",
+        "typography_formal",
+    }
+    assert expected_roles <= {spec.role for spec in specs}
+
+    failures = []
+    for spec in specs:
+        path = round_dir / spec.evidence_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+        result = register_review_artifact.main(["case-a", "round-a", spec.evidence_path, "--agent", "producer-a"])
+        if result:
+            failures.append(f"{spec.role}: registration returned {result}")
+            continue
+        manifest = review_manifest.load_manifest(round_dir / review_manifest.MANIFEST_REL)
+        artifact = agent_coverage.artifact_by_path(manifest).get(spec.evidence_path, {})
+        if spec.skill not in artifact.get("skills", []):
+            failures.append(f"{spec.role}: missing skill {spec.skill} in {spec.evidence_path}")
+        role, agent = agent_coverage.first_recorded_generator(artifact)
+        if role == "not_recorded" or not agent_coverage.role_label_matches(role, spec) or agent != "producer-a":
+            failures.append(f"{spec.role}: unexpected generator role={role!r}, agent={agent!r}")
+    assert not failures, "\n".join(failures)
 
 
 def make_opponent_final_round(tmp_path: Path) -> Path:

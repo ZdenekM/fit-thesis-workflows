@@ -34,13 +34,14 @@ files(
     name="agent_profile_registry_metadata",
     sources=[
         ".agents/roles/*.md",
-        ".agents/skills/*/SKILL.md",
+        ".agents/skills/**/SKILL.md",
         ".claude/agents/*.md",
         ".claude/hooks/reviewer_write_policy.json",
         ".claude/settings.json",
         ".codex/hooks/session_start_context.py",
         "AGENTS.md",
-        "docs/agent-profile-matrix.md",
+        "docs/*.md",
+        "!docs/assignment-authoring.md",  # Owned by assignment_authoring_metadata below.
     ],
 )
 
