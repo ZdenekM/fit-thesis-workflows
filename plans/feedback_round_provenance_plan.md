@@ -4,10 +4,11 @@ Created: 2026-12-03
 
 ## Start Here
 
-State: Slices 1, 3 and 4 done. Slice 2 chartered and in review: the six role skills register their
-outputs with `--agent` instead of `--role`, pinned by a test over every required role spec.
+State: Slices 1, 2, 3 and 4 done. Slice 6 chartered (Codex charter review, re-check, shrunk): a
+`used_findings` selection is owned by the CLI call and stays bound to the bytes it was written for.
 
-Next action: review the Slice 2 charter once, implement it, then its rounds; then Slice 6 and Slice 5.
+Next action: implement Slice 6 and its internal round; then Slice 5 (which decides Slice 7 and the
+older repair plan); then one batched Codex diff round over Slices 2, 6 and 5 and a narrow recheck.
 
 Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the archived
 charters in `plans/archive/feedback_round_provenance_plan/`; the overlap with the older plan is
@@ -96,50 +97,13 @@ Decisions: the 2026-12-03 Slice 1 result, internal-round and Codex-round entries
 
 ### Slice 2 - One role vocabulary in the role skills
 
-Status: in_progress
-Proposed commit message: Register role outputs by producer agent, not by role key
-Why: role skills tell the parent to run `register-review-artifact <case> <round> <output> --role
-<role key>` and name no `--agent` (seven found by the 2026-12-04 scan, a starting set; the docs check
-below owns completeness). Measured (Progress, 2026-12-04): for their `outputs/*.md` the manifest's
-skill list comes from the output spec and `agent_coverage.py::role_label_matches` accepts the role
-key, so `--role` only adds a second vocabulary; the missing `--agent` leaves the generator
-`not_recorded`, which the final wave rejects, the defect Slice 1 fixed for the quantitative skill.
-The stub's code-backed golden-path variant is replaced only for producer attribution, by a test over
-every generator role spec; a first-run code-backed closeout stays with Slice 5's GitHub-backed variant.
-Expected paths:
-- `.agents/skills/thesis-github-code-intake/SKILL.md`, `.agents/skills/thesis-theses-similarity-review/SKILL.md`,
-  `.agents/skills/thesis-literature-citation-review/SKILL.md`, `.agents/skills/thesis-code-consistency/SKILL.md`,
-  `.agents/skills/thesis-figure-media-review/SKILL.md`, `.agents/skills/thesis-code-quality-review/SKILL.md`,
-  `.agents/skills/thesis-typography-formal-review/SKILL.md`, `docs/opponent-review-workflow.md`, and any
-  file the docs check names
-- `tests/test_agent_coverage.py`, `tests/test_skill_registration_examples.py` (new)
-Tasks:
-- Skills: each producer registration example becomes `register-review-artifact <case-id> <round-id>
-  <output> --agent <producer agent>`, without `--role`, with the quantitative skill's sentence that
-  without `--agent` the generator is `not_recorded` and coverage rejects it.
-- Instrument 1 (`tests/test_agent_coverage.py`): build the role specs from one synthetic round
-  fixture that carries every role's trigger inputs (code, GitHub, quantitative, similarity, media,
-  literature, typography); for every resulting spec with `coverage_kind == "generator"`, register
-  its evidence path through the CLI with `--agent` only (plus `--feeds` where the role feeds a
-  synthesis), and assert directly that the
-  manifest artifact records the spec's skill and that the recorded generator role and agent satisfy
-  `role_label_matches` and are not `not_recorded`; a role failing this is named. Review-kind specs and
-  the silent similarity assessment (`work/theses_similarity/assessment.json`, no default producer
-  role) keep their existing tests.
-- Instrument 2 (`tests/test_skill_registration_examples.py`): parse each backticked
-  `scripts/register-review-artifact ...` command in `.agents/skills/**/SKILL.md` and `docs/*.md`,
-  across line breaks; when its artifact path is the evidence path of a generator role spec, require
-  `--agent` with an operand and allow `--role` only with that spec's skill id (one vocabulary). A
-  bounded structural check of our own command examples: other artifacts (for example a work artifact
-  with no default producer role) may still pass any `--role`.
-Out of scope: what counts as a required role or an independent review; the coverage matcher itself
-unless Instrument 1 shows a role whose documented registration cannot pass; derived authorship;
-first-run code-backed closeout (Slice 5).
-Verification:
-- `pants test tests/test_agent_coverage.py tests/test_skill_registration_examples.py tests/test_review_manifest_helpers.py tests/test_agent_profile_contracts.py`
-- `scripts/smoke-feedback-golden-path`, `scripts/smoke-agent-coverage`, `scripts/smoke-review-manifest`,
-  run sequentially
-- `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
+Charter form: compacted
+Landed: 93d4bc6, 34cf746, 8e48709 and the closure commit
+Seven role skills and the opponent workflow doc register their output with `--agent <producer
+agent>` instead of `--role <role key>`; a test registers every generator role's evidence that way and
+a structural test holds every documented example to it.
+Full charter: `plans/archive/feedback_round_provenance_plan/closed-slices-2026-12-04.md`.
+Decisions: the 2026-12-04 Slice 2 charter review and internal-round entries of the Decision Log.
 
 ### Slice 3 - Approval basis frozen for the Claude handback
 
@@ -176,12 +140,58 @@ Serves: the Goal's measurement and Decision Log next step 3.
 
 ### Slice 6 - Registration integrity
 
+Status: in_progress
+Proposed commit message: Keep a used_findings selection bound to the bytes it was written for
+Why: Decision Log F1 of the intent round, reproduced by reading (Progress, 2026-12-04) and by the
+charter review's probes. A registration sidecar under `work/review_artifacts/` is replayed by every
+`init-review-manifest` run, and `review_manifest.py::register_artifact` binds its `used_findings` to
+the evidence's current hash, so a summary written for old bytes is re-certified for new ones. One owner
+of a selection fixes it: the `register-review-artifact --used-findings` call, bound at that call;
+sidecars carry metadata only. Shrunk after the charter re-check (Decision Log): scope promotion and
+declared non-use moved to Slice 7.
+Expected paths:
+- `src/thesis_review_workflow/review_manifest.py`, `src/thesis_review_workflow/cli/check_review_manifest.py`,
+  `src/thesis_review_workflow/work_artifacts.py` (if the supporting-work validator is the right home)
+- `.agents/skills/thesis-supervisor-feedback/SKILL.md`, `.agents/skills/thesis-supervisor-feedback-review/SKILL.md`,
+  `.agents/skills/thesis-opponent-materials/SKILL.md`, `.agents/skills/thesis-opponent-materials-review/SKILL.md`
+  (starting set: `rg -n used_findings .agents/skills`)
+- `tests/test_review_manifest_helpers.py`
+Tasks:
+- A sidecar carrying `used_findings` fails the rebuild, naming the sidecar and the CLI command to
+  use instead; the existing sidecar-selection tests are rewritten to that contract.
+- A metadata-only sidecar replay, and a CLI re-registration without `--used-findings`, keep the
+  recorded selection and its evidence hash.
+- `--used-findings` on a supporting work record binds its evidence hash at that call, as an output
+  record already does; `check-review-manifest --require-complete` compares a bound selection hash
+  with the current artifact hash for both `outputs/` and `work/` records and names the re-select
+  command. The check lives only in complete validation, so coverage and materiality fixtures that
+  write selections directly are unaffected.
+- Skills: selections go only through `register-review-artifact --used-findings`; the sidecar
+  paragraph says sidecars carry metadata only and drops the re-binding sentence; the opponent skills
+  stop telling the parent to write selections into the manifest by hand.
+- Tests: evidence edited after a CLI selection fails complete validation for an `outputs/` and a
+  `work/` record; a sidecar with `used_findings` fails the rebuild; a metadata-only sidecar and a
+  CLI re-registration without the flag keep the selection across two rebuilds.
+Out of scope: scope promotion and declared non-use (Slice 7); derived authorship; rewriting existing
+private case JSON. Residual: a selection an earlier replay already re-bound in an existing manifest
+cannot be told from a CLI one; an in-flight round whose sidecar carries `used_findings` gets the CLI
+instruction on its next rebuild.
+Verification:
+- `pants test tests/test_review_manifest_helpers.py tests/test_agent_coverage.py tests/test_review_round_closeout.py tests/test_work_artifacts.py tests/test_review_materiality.py tests/test_review_pipeline_orchestration.py`
+- `scripts/smoke-review-manifest`, `scripts/smoke-register-review-artifact`, `scripts/smoke-feedback-golden-path`,
+  `scripts/smoke-review-round-closeout`, `scripts/smoke-supervisor-report`, `scripts/smoke-opponent-report`,
+  `scripts/smoke-opponent-closeout`, `scripts/smoke-agent-coverage`, run sequentially
+- `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
+
+### Slice 7 - Scope promotion after replay
+
 Charter form: stub
-Objective: a `used_findings` selection stays bound to the evidence bytes it was written for (sidecar
-replay no longer rebinds it), and `init-review-manifest` does not promote unused internal evidence
-to `covered_by_synthesis`; both with tests. No derived authorship.
-Boundary: integrity only; not an overhead change, so it may follow Slices 3-4.
-Serves: Decision Log F1.
+Objective: `init-review-manifest` decides `covered_by_synthesis` promotion once, after sidecar
+replay, so a producer-only sidecar cannot undo it; a declared non-use is a persisted field, refused
+with feeds or a selection, and never lets a required role's evidence or a standalone-review file
+escape (charter review F2, F4; re-check findings 1-2).
+Boundary: needs its own design of declared non-use against required-role coverage.
+Serves: Decision Log F1 of the intent round (promotion half).
 
 ## Progress
 
@@ -210,6 +220,11 @@ Serves: Decision Log F1.
   outputs; `agent_coverage.py` final-wave checks read): skill ids come from the output spec, the role
   key matches, and the documented registration without `--agent` records generator `not_recorded`;
   the charter review found a seventh such skill (typography/formal).
+- 2026-12-04: Slice 2 implemented (skills by the parent, tests by a Codex write run read by the
+  parent); both instruments pass on the current skills and docs.
+- 2026-12-04: Slice 6 premises read: sidecar replay calls `register_artifact`, which sets
+  `evidence_hash` to the current hash whenever `used_findings` is set; `init-review-manifest` promotes
+  internal evidence when the previous scope is empty or `internal_only`.
 
 ## Decision Log
 
@@ -371,6 +386,29 @@ Serves: Decision Log F1.
     design change, so no further round: (a) Instrument 1 names its fixture and leaves the silent
     similarity assessment to its tests; (b) `docs/opponent-review-workflow.md` carries the same
     example, so the docs check scans `docs/*.md`; (b) `--role` allowed only as the skill id.
+- 2026-12-04, Slice 2 internal round (1 Sonnet subagent, correctness and approach; Codex drafted the
+  tests; maintainer artifact `.ai/local/review-provenance-slice2-internal.md`): nothing at medium or
+  above; the parser finds all 12 current examples. Residuals (low): fenced examples must start the
+  line; only the positional artifact is checked; `docs/*.md` widens the test sandbox. The diff round
+  of Slices 2, 6 and 5 is batched into one Codex round before the push.
+- 2026-12-04, Slice 6 charter review (`scripts/agent-review --profile plan-critic`, gpt-6.2-astra
+  max; maintainer artifact `.ai/local/review-provenance-slice6-charter-codex.json`, citations 5/5,
+  each probed in memory); all accepted, charter rewritten.
+  - F1 (a) a previous manifest hash may itself come from a replay: no fallback; selections carry
+    `selection_source: cli`, a replay-made one fails as ambiguous.
+  - F2 (b) promotion is decided before sidecar replay, so a producer-only sidecar undoes it: scope
+    decided once after replay.
+  - F3 (a) selection staleness was checked for `outputs/` only: `work/` records too.
+  - F4 (b) declared non-use could coexist with feeds: refused together; each clears the other.
+  - F5 (b) a sidecar summary overwrote a CLI reselection: sidecars may not carry selections.
+  Direction check (plans/README.md, slice under review): (i) the gated action needs a selection whose
+  bytes are known; (ii) dropping sidecar selections is cheaper than validating two sources; (iii) the
+  probes already gave the information. One owner of the selection replaces the fallback layers.
+  - Narrow re-check (1 Sonnet subagent): F1-F5 closed, but five (b) findings, so per the stopping rule
+    the slice was shrunk instead of reviewed again: promotion and declared non-use (re-check 1-2,
+    F2, F4) moved to the Slice 7 stub; a required `selection_source` would have failed every existing
+    manifest, so it was dropped (residual: earlier re-bound pairs); the opponent skills (3), work-record
+    hash binding (4) and the complete-validation-only home of the check (5) are in the Tasks.
 
 ## Final Audit
 

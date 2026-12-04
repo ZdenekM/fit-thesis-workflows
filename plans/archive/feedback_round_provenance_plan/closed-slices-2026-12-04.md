@@ -91,3 +91,51 @@ Verification:
   `scripts/smoke-review-approval`, `scripts/smoke-render-feedback`, `scripts/smoke-refresh-round-hashes`,
   run sequentially
 - `pants lint` on the touched files, `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
+
+### Slice 2 - One role vocabulary in the role skills
+
+Status: done
+Proposed commit message: Register role outputs by producer agent, not by role key
+Why: role skills tell the parent to run `register-review-artifact <case> <round> <output> --role
+<role key>` and name no `--agent` (seven found by the 2026-12-04 scan, a starting set; the docs check
+below owns completeness). Measured (Progress, 2026-12-04): for their `outputs/*.md` the manifest's
+skill list comes from the output spec and `agent_coverage.py::role_label_matches` accepts the role
+key, so `--role` only adds a second vocabulary; the missing `--agent` leaves the generator
+`not_recorded`, which the final wave rejects, the defect Slice 1 fixed for the quantitative skill.
+The stub's code-backed golden-path variant is replaced only for producer attribution, by a test over
+every generator role spec; a first-run code-backed closeout stays with Slice 5's GitHub-backed variant.
+Expected paths:
+- `.agents/skills/thesis-github-code-intake/SKILL.md`, `.agents/skills/thesis-theses-similarity-review/SKILL.md`,
+  `.agents/skills/thesis-literature-citation-review/SKILL.md`, `.agents/skills/thesis-code-consistency/SKILL.md`,
+  `.agents/skills/thesis-figure-media-review/SKILL.md`, `.agents/skills/thesis-code-quality-review/SKILL.md`,
+  `.agents/skills/thesis-typography-formal-review/SKILL.md`, `docs/opponent-review-workflow.md`, and any
+  file the docs check names
+- `tests/test_agent_coverage.py`, `tests/test_skill_registration_examples.py` (new), root `BUILD` (the
+  metadata files target covers nested skills and all docs)
+Tasks:
+- Skills: each producer registration example becomes `register-review-artifact <case-id> <round-id>
+  <output> --agent <producer agent>`, without `--role`, with the quantitative skill's sentence that
+  without `--agent` the generator is `not_recorded` and coverage rejects it.
+- Instrument 1 (`tests/test_agent_coverage.py`): build the role specs from one synthetic round
+  fixture that carries every role's trigger inputs (code, GitHub, quantitative, similarity, media,
+  literature, typography); for every resulting spec with `coverage_kind == "generator"`, register
+  its evidence path through the CLI with `--agent` only (plus `--feeds` where the role feeds a
+  synthesis), and assert directly that the
+  manifest artifact records the spec's skill and that the recorded generator role and agent satisfy
+  `role_label_matches` and are not `not_recorded`; a role failing this is named. Review-kind specs and
+  the silent similarity assessment (`work/theses_similarity/assessment.json`, no default producer
+  role) keep their existing tests.
+- Instrument 2 (`tests/test_skill_registration_examples.py`): parse each backticked
+  `scripts/register-review-artifact ...` command in `.agents/skills/**/SKILL.md` and `docs/*.md`,
+  across line breaks; when its artifact path is the evidence path of a generator role spec, require
+  `--agent` with an operand and allow `--role` only with that spec's skill id (one vocabulary). A
+  bounded structural check of our own command examples: other artifacts (for example a work artifact
+  with no default producer role) may still pass any `--role`.
+Out of scope: what counts as a required role or an independent review; the coverage matcher itself
+unless Instrument 1 shows a role whose documented registration cannot pass; derived authorship;
+first-run code-backed closeout (Slice 5).
+Verification:
+- `pants test tests/test_agent_coverage.py tests/test_skill_registration_examples.py tests/test_review_manifest_helpers.py tests/test_agent_profile_contracts.py`
+- `scripts/smoke-feedback-golden-path`, `scripts/smoke-agent-coverage`, `scripts/smoke-review-manifest`,
+  run sequentially
+- `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
