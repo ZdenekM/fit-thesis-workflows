@@ -4,11 +4,12 @@ Created: 2026-12-03
 
 ## Start Here
 
-State: Slices 1, 2, 3 and 4 done. Slice 6 chartered (Codex charter review, re-check, shrunk): a
-`used_findings` selection is owned by the CLI call and stays bound to the bytes it was written for.
+State: Slices 1, 2, 3, 4 and 6 done; Slice 7 is a stub. Slice 6: a `used_findings` selection is owned
+by the CLI call and stays bound to the bytes it was written for.
 
-Next action: implement Slice 6 and its internal round; then Slice 5 (which decides Slice 7 and the
-older repair plan); then one batched Codex diff round over Slices 2, 6 and 5 and a narrow recheck.
+Next action: one batched Codex diff round over Slices 2 and 6 and a narrow recheck; then Slice 5,
+whose transcript re-measurement needs consultation rounds run after these changes (first one
+2026-12-08).
 
 Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal`, or the archived
 charters in `plans/archive/feedback_round_provenance_plan/`; the overlap with the older plan is
@@ -140,48 +141,13 @@ Serves: the Goal's measurement and Decision Log next step 3.
 
 ### Slice 6 - Registration integrity
 
-Status: in_progress
-Proposed commit message: Keep a used_findings selection bound to the bytes it was written for
-Why: Decision Log F1 of the intent round, reproduced by reading (Progress, 2026-12-04) and by the
-charter review's probes. A registration sidecar under `work/review_artifacts/` is replayed by every
-`init-review-manifest` run, and `review_manifest.py::register_artifact` binds its `used_findings` to
-the evidence's current hash, so a summary written for old bytes is re-certified for new ones. One owner
-of a selection fixes it: the `register-review-artifact --used-findings` call, bound at that call;
-sidecars carry metadata only. Shrunk after the charter re-check (Decision Log): scope promotion and
-declared non-use moved to Slice 7.
-Expected paths:
-- `src/thesis_review_workflow/review_manifest.py`, `src/thesis_review_workflow/cli/check_review_manifest.py`,
-  `src/thesis_review_workflow/work_artifacts.py` (if the supporting-work validator is the right home)
-- `.agents/skills/thesis-supervisor-feedback/SKILL.md`, `.agents/skills/thesis-supervisor-feedback-review/SKILL.md`,
-  `.agents/skills/thesis-opponent-materials/SKILL.md`, `.agents/skills/thesis-opponent-materials-review/SKILL.md`
-  (starting set: `rg -n used_findings .agents/skills`)
-- `tests/test_review_manifest_helpers.py`
-Tasks:
-- A sidecar carrying `used_findings` fails the rebuild, naming the sidecar and the CLI command to
-  use instead; the existing sidecar-selection tests are rewritten to that contract.
-- A metadata-only sidecar replay, and a CLI re-registration without `--used-findings`, keep the
-  recorded selection and its evidence hash.
-- `--used-findings` on a supporting work record binds its evidence hash at that call, as an output
-  record already does; `check-review-manifest --require-complete` compares a bound selection hash
-  with the current artifact hash for both `outputs/` and `work/` records and names the re-select
-  command. The check lives only in complete validation, so coverage and materiality fixtures that
-  write selections directly are unaffected.
-- Skills: selections go only through `register-review-artifact --used-findings`; the sidecar
-  paragraph says sidecars carry metadata only and drops the re-binding sentence; the opponent skills
-  stop telling the parent to write selections into the manifest by hand.
-- Tests: evidence edited after a CLI selection fails complete validation for an `outputs/` and a
-  `work/` record; a sidecar with `used_findings` fails the rebuild; a metadata-only sidecar and a
-  CLI re-registration without the flag keep the selection across two rebuilds.
-Out of scope: scope promotion and declared non-use (Slice 7); derived authorship; rewriting existing
-private case JSON. Residual: a selection an earlier replay already re-bound in an existing manifest
-cannot be told from a CLI one; an in-flight round whose sidecar carries `used_findings` gets the CLI
-instruction on its next rebuild.
-Verification:
-- `pants test tests/test_review_manifest_helpers.py tests/test_agent_coverage.py tests/test_review_round_closeout.py tests/test_work_artifacts.py tests/test_review_materiality.py tests/test_review_pipeline_orchestration.py`
-- `scripts/smoke-review-manifest`, `scripts/smoke-register-review-artifact`, `scripts/smoke-feedback-golden-path`,
-  `scripts/smoke-review-round-closeout`, `scripts/smoke-supervisor-report`, `scripts/smoke-opponent-report`,
-  `scripts/smoke-opponent-closeout`, `scripts/smoke-agent-coverage`, run sequentially
-- `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
+Charter form: compacted
+Landed: 570e73a, 5cc9833 and the closure commit
+A `used_findings` selection is owned by the `register-review-artifact --used-findings` call and bound
+to the bytes at that call; a sidecar carrying one fails the rebuild, metadata-only replays keep it,
+and complete validation fails a stale selection for `outputs/` and `work/` records.
+Full charter: `plans/archive/feedback_round_provenance_plan/closed-slices-2026-12-04.md`.
+Decisions: the 2026-12-04 Slice 6 charter review and internal-round entries of the Decision Log.
 
 ### Slice 7 - Scope promotion after replay
 
@@ -225,6 +191,9 @@ Serves: Decision Log F1 of the intent round (promotion half).
 - 2026-12-04: Slice 6 premises read: sidecar replay calls `register_artifact`, which sets
   `evidence_hash` to the current hash whenever `used_findings` is set; `init-review-manifest` promotes
   internal evidence when the previous scope is empty or `internal_only`.
+- 2026-12-04: Slice 6 implemented (Codex write run read by the parent; skills and the closeout
+  smoke's re-select step by the parent). The closeout smoke showed the operator impact: an evidence
+  edit after its selection now needs a CLI re-select before closeout.
 
 ## Decision Log
 
@@ -409,6 +378,11 @@ Serves: Decision Log F1 of the intent round (promotion half).
     F2, F4) moved to the Slice 7 stub; a required `selection_source` would have failed every existing
     manifest, so it was dropped (residual: earlier re-bound pairs); the opponent skills (3), work-record
     hash binding (4) and the complete-validation-only home of the check (5) are in the Tasks.
+- 2026-12-04, Slice 6 internal round (1 Sonnet subagent, correctness and approach; Codex drafted the
+  code; maintainer artifact `.ai/local/review-provenance-slice6-internal.md`): nothing at medium or
+  above; no path re-binds an old summary; the moved check is stricter. Residuals (low): a selection
+  cannot be dropped deliberately; an approval payload with `used_findings` and no recorded hash
+  leaves an unbound summary (no current flow outside covered records).
 
 ## Final Audit
 

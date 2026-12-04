@@ -139,3 +139,50 @@ Verification:
 - `scripts/smoke-feedback-golden-path`, `scripts/smoke-agent-coverage`, `scripts/smoke-review-manifest`,
   run sequentially
 - `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
+
+### Slice 6 - Registration integrity
+
+Status: done
+Proposed commit message: Keep a used_findings selection bound to the bytes it was written for
+Why: Decision Log F1 of the intent round, reproduced by reading (Progress, 2026-12-04) and by the
+charter review's probes. A registration sidecar under `work/review_artifacts/` is replayed by every
+`init-review-manifest` run, and `review_manifest.py::register_artifact` binds its `used_findings` to
+the evidence's current hash, so a summary written for old bytes is re-certified for new ones. One owner
+of a selection fixes it: the `register-review-artifact --used-findings` call, bound at that call;
+sidecars carry metadata only. Shrunk after the charter re-check (Decision Log): scope promotion and
+declared non-use moved to Slice 7.
+Expected paths:
+- `src/thesis_review_workflow/review_manifest.py`, `src/thesis_review_workflow/cli/check_review_manifest.py`,
+  `src/thesis_review_workflow/work_artifacts.py` (if the supporting-work validator is the right home)
+- `.agents/skills/thesis-supervisor-feedback/SKILL.md`, `.agents/skills/thesis-supervisor-feedback-review/SKILL.md`,
+  `.agents/skills/thesis-opponent-materials/SKILL.md`, `.agents/skills/thesis-opponent-materials-review/SKILL.md`
+  (starting set: `rg -n used_findings .agents/skills`)
+- `tests/test_review_manifest_helpers.py`; landed beyond the list: `cli/init_review_manifest.py` (standalone
+  branch keeps a selection), `scripts/smoke-review-round-closeout` (re-selects the edited synthesis draft),
+  log paths in `scripts/smoke-review-manifest` and `scripts/smoke-register-review-artifact`
+Tasks:
+- A sidecar carrying `used_findings` fails the rebuild, naming the sidecar and the CLI command to
+  use instead; the existing sidecar-selection tests are rewritten to that contract.
+- A metadata-only sidecar replay, and a CLI re-registration without `--used-findings`, keep the
+  recorded selection and its evidence hash.
+- `--used-findings` on a supporting work record binds its evidence hash at that call, as an output
+  record already does; `check-review-manifest --require-complete` compares a bound selection hash
+  with the current artifact hash for both `outputs/` and `work/` records and names the re-select
+  command. The check lives only in complete validation, so coverage and materiality fixtures that
+  write selections directly are unaffected.
+- Skills: selections go only through `register-review-artifact --used-findings`; the sidecar
+  paragraph says sidecars carry metadata only and drops the re-binding sentence; the opponent skills
+  stop telling the parent to write selections into the manifest by hand.
+- Tests: evidence edited after a CLI selection fails complete validation for an `outputs/` and a
+  `work/` record; a sidecar with `used_findings` fails the rebuild; a metadata-only sidecar and a
+  CLI re-registration without the flag keep the selection across two rebuilds.
+Out of scope: scope promotion and declared non-use (Slice 7); derived authorship; rewriting existing
+private case JSON. Residual: a selection an earlier replay already re-bound in an existing manifest
+cannot be told from a CLI one; an in-flight round whose sidecar carries `used_findings` gets the CLI
+instruction on its next rebuild.
+Verification:
+- `pants test tests/test_review_manifest_helpers.py tests/test_agent_coverage.py tests/test_review_round_closeout.py tests/test_work_artifacts.py tests/test_review_materiality.py tests/test_review_pipeline_orchestration.py`
+- `scripts/smoke-review-manifest`, `scripts/smoke-register-review-artifact`, `scripts/smoke-feedback-golden-path`,
+  `scripts/smoke-review-round-closeout`, `scripts/smoke-supervisor-report`, `scripts/smoke-opponent-report`,
+  `scripts/smoke-opponent-closeout`, `scripts/smoke-agent-coverage`, run sequentially
+- `scripts/check-scripts`, `scripts/check-private`, `git diff --check`
