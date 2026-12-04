@@ -133,7 +133,7 @@ Known limitations (tracked in the plan, not yet closed):
 - applies only when the subagent's `agent_type` matches a reviewer role in
   `.claude/hooks/reviewer_write_policy.json`, which a contract test keeps in sync
   with the profile registry's `allowed_writes`;
-- for a matched reviewer: allows `Read`/`Grep`/`Glob`; allows
+- for a matched reviewer: allows `Read`/`Grep`/`Glob` and `SubagentHandback`; allows
   `Write`/`Edit`/`NotebookEdit` **only** to that role's exact owned outputs under
   `cases/<id>/rounds/<round>/` (siblings, other roles' outputs, `work/` records,
   tracked files, out-of-repo paths, and `..`/symlink escapes are denied); and
@@ -186,6 +186,23 @@ parent-mediated artifact (an import path or a `*_review.json` approval) is
 denied, because those paths are not in its `claude_writes` policy. The parent
 runs the corresponding helper itself; the approval still records the reviewer's
 identity, so generator/reviewer independence is unaffected.
+
+**Sign-off at handback.** For supervisor feedback, supervisor report and
+opponent report review, the `SubagentHandback` hook records the reviewer’s
+agent ID, role, approval profile, UTC time and SHA-256 of its message in the
+active round’s `work/reviews/signoffs/<agent_id>.json`. For the reviewed
+output and each review-basis candidate present at handback, it stores the
+round-relative path and SHA-256. These hashes identify the file versions on
+disk at handback. The reviewer names the basis it actually reviewed and gives
+its verdict in the message.
+
+The parent runs the validators and `init-review-manifest --run-checks`, then
+passes the agent ID returned by the Agent call as `--run-id` to
+`write-review-approval --provider claude`. The output and chosen basis must
+match the sign-off, and any delta for that output dated at or after sign-off
+requires a fresh review. The handback itself still reaches the parent if the
+hook cannot write its record. Approval then requires a new review in the
+active round.
 
 **Write scope.** Each role's policy entry carries its scope explicitly —
 `round` for a write under `cases/<id>/rounds/<round>/`, `case` for one under

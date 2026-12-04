@@ -182,8 +182,11 @@ meeting belongs to the same round.
     a Claude reviewer, write
     `work/reviews/supervisor_feedback_review.json` yourself from its handback
     with `scripts/write-review-approval --profile supervisor-feedback
-    --provider claude`: the reviewer cannot (`thesis-supervisor-feedback-review`
-    step 28). Record generator/reviewer roles and artifact-specific
+    --provider claude --run-id <the reviewer's agent id>`: the reviewer cannot
+    (`thesis-supervisor-feedback-review` step 28). Its handback froze the final
+    and draft in `work/reviews/signoffs/<agent id>.json`, and the writer
+    refuses when either changed since, so a fix after the handback needs a
+    fresh review. Record generator/reviewer roles and artifact-specific
     limitations through the registrations above; an accepted materiality
     limitation with no artifact to register (for example unavailable GitHub
     intake, step 14) goes under `workflow_limitations` in

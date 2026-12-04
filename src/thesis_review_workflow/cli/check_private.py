@@ -31,6 +31,7 @@ PRIVATE_MANIFEST_RE = re.compile(
     r"|(^|/)work/reviews/assignment_approval_[^/]+\.json$"
 )
 PRIVATE_CALIBRATION_TREE_RE = re.compile(r"(^|/)work/calibration/.*\.(json|jsonl|md)$")
+PRIVATE_SIGNOFF_RE = re.compile(r"(^|/)work/reviews/signoffs/[^/]+\.json$")
 PRIVATE_EXTERNAL_OPPONENT_REPORT_RE = re.compile(r"(^|/)inputs/external_opponent_report/")
 PRIVATE_MARKDOWN_RE = re.compile(
     r"(^|/)(feedback_student|feedback_student_draft|feedback_k_posudku|revision_diff|code_workspace|"
@@ -104,6 +105,7 @@ def is_sensitive_artifact(path: str) -> bool:
         SENSITIVE_SUFFIX_RE.search(path)
         or PRIVATE_JSONL_RE.search(path)
         or PRIVATE_MANIFEST_RE.search(path)
+        or PRIVATE_SIGNOFF_RE.search(path)
         or PRIVATE_CALIBRATION_TREE_RE.search(path)
         or PRIVATE_EXTERNAL_OPPONENT_REPORT_RE.search(path)
         or PRIVATE_GITHUB_RE.search(path)
@@ -111,6 +113,8 @@ def is_sensitive_artifact(path: str) -> bool:
 
 
 def allowed_sensitive_tracked(path: str) -> bool:
+    if PRIVATE_SIGNOFF_RE.search(path):
+        return False
     return path == "cases/README.md" or path.startswith("templates/") or path == "config/supervisor-deadlines.tsv"
 
 

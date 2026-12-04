@@ -39,6 +39,14 @@ particular, `check-supervisor-report-ready`, `prepare-supervisor-report-packets`
 logical `scripts/<tool>` name in development checkouts and through generated
 `.cmd`/`.ps1` launchers after packaging.
 
+For `supervisor-feedback`, `supervisor-report`, and `opponent-report-review`
+under Claude, the parent runs the profile validators and
+`init-review-manifest --run-checks <case-id> [round-id]` after handback and
+before `write-review-approval`. Pass `--provider claude --run-id <agent_id>`
+using the reviewer ID returned by the Agent call. Pass the exact basis named
+in the handback as `--review-basis`. The writer checks the output and basis
+hashes against `work/reviews/signoffs/<agent_id>.json` in the active round.
+
 The final supervisor-report operator path is command-surface sensitive because
 it is used by role agents as well as humans. `prepare-supervisor-report-packets`
 prepares packets for the role agents required by the requested workflow without a separate consent flag. Its normal invocation refreshes current evidence plus final `supervisor_report` materiality before packet emission. After the

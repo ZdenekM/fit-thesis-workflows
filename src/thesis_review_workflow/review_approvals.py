@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ from thesis_review_workflow.report_calibration import (
     report_calibration_check_targets,
     report_calibration_review_basis_requires_check,
 )
+from thesis_review_workflow.review_delta import REVIEW_DELTA_DIR_REL
 from thesis_review_workflow.theses_checker_summary import THESES_CHECKER_SUMMARY_REL, round_uses_theses_checker_summary
 from thesis_review_workflow.theses_similarity import (
     THESES_SIMILARITY_ASSESSMENT_REL,
@@ -24,6 +27,8 @@ from thesis_review_workflow.theses_similarity import (
 )
 
 REVIEW_APPROVAL_SCHEMA = "review-approval-v1"
+REVIEWER_SIGNOFF_SCHEMA = "reviewer-signoff-v1"
+REVIEWER_AGENT_ID_RE = re.compile(r"[A-Za-z0-9_-]+")
 APPROVED_VERDICTS = {"approved", "pass"}
 REVIEW_APPROVAL_GLOB = "work/reviews/*_review.json"
 FINAL_REVIEW_SCOPES = {"sendable_final", "standalone_final"}
@@ -44,6 +49,7 @@ class ReviewApprovalProfile:
     reviewer_role: str
     required_checks: tuple[str, ...]
     review_basis_required: bool = False
+    claude_agent_type: str = ""
 
 
 APPROVAL_PROFILES = {
@@ -54,6 +60,7 @@ APPROVAL_PROFILES = {
         reviewed_artifact_path="outputs/feedback_student.md",
         review_basis_candidates=("work/feedback_student_draft.md",),
         reviewer_role="thesis-supervisor-feedback-review",
+        claude_agent_type="thesis-supervisor-feedback-reviewer",
         required_checks=("check-supervisor-ready", "check-feedback-language", "check-feedback-output"),
     ),
     "supervisor-report": ReviewApprovalProfile(
@@ -63,6 +70,7 @@ APPROVAL_PROFILES = {
         reviewed_artifact_path="outputs/vedouci_posudek_revidovany.md",
         review_basis_candidates=("work/vedouci_posudek_draft.md",),
         reviewer_role="thesis-supervisor-report-review",
+        claude_agent_type="thesis-supervisor-report-reviewer",
         required_checks=("check-supervisor-report-ready", "check-supervisor-report"),
     ),
     "opponent-materials": ReviewApprovalProfile(
@@ -84,6 +92,7 @@ APPROVAL_PROFILES = {
             "work/oponent_posudek_draft.md",
         ),
         reviewer_role="thesis-opponent-report-review",
+        claude_agent_type="thesis-opponent-report-reviewer",
         required_checks=(
             "check-opponent-report:canonical",
             "check-opponent-report:clean",
@@ -142,6 +151,77 @@ def resolve_review_basis(round_dir: Path, profile: ReviewApprovalProfile, explic
         raise ValueError(f"--review-basis is required for {profile.profile}")
     choices = ", ".join(profile.review_basis_candidates)
     raise ValueError(f"no review basis exists for {profile.profile}; expected one of: {choices}")
+
+
+def require_reviewer_signoff(
+    round_dir: Path, profile: ReviewApprovalProfile, run_id: str, review_basis: str
+) -> dict[str, str]:
+    """Return the handback hashes for the approval after checking both current files."""
+    if not run_id:
+        raise ValueError(f"--run-id is required for a Claude {profile.profile} approval. Re-run the review.")
+    if not REVIEWER_AGENT_ID_RE.fullmatch(run_id):
+        raise ValueError("invalid reviewer --run-id. Re-run the review.")
+    rel = f"work/reviews/signoffs/{run_id}.json"
+    path = round_dir / rel
+    try:
+        path.resolve().relative_to(round_dir.absolute())
+        record = json.loads(path.read_text(encoding="utf-8"))
+        signed_at = datetime.strptime(record["signed_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        files = record["files"]
+        if (
+            record["schema_version"] != REVIEWER_SIGNOFF_SCHEMA
+            or record["agent_id"] != run_id
+            or not isinstance(files, dict)
+            or not re.fullmatch(r"[a-f0-9]{64}", record["handback_sha256"])
+        ):
+            raise ValueError("invalid sign-off fields")
+    except FileNotFoundError as exc:
+        raise ValueError(f"no reviewer sign-off at {rel}. Re-run the review.") from exc
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        raise ValueError(f"unreadable reviewer sign-off {rel}. Re-run the review.") from exc
+    if record.get("agent_type") != profile.claude_agent_type:
+        raise ValueError(f"{rel}: wrong agent type, expected {profile.claude_agent_type}. Re-run the review.")
+    if record.get("profile") != profile.profile:
+        raise ValueError(f"{rel}: wrong sign-off profile, expected {profile.profile}. Re-run the review.")
+    for artifact in (profile.reviewed_artifact_path, review_basis):
+        if artifact not in files:
+            raise ValueError(f"{artifact}: path missing from reviewer sign-off {rel}. Re-run the review.")
+        try:
+            current_hash = sha256_file(round_dir / artifact)
+        except OSError as exc:
+            raise ValueError(
+                f"{artifact}: cannot read file to verify reviewer sign-off {rel}. Re-run the review."
+            ) from exc
+        if files[artifact] != current_hash:
+            raise ValueError(f"{artifact}: hash differs from reviewer sign-off {rel}. Re-run the review.")
+    _require_signoff_after_deltas(round_dir, profile.reviewed_artifact_path, signed_at, rel)
+    return files
+
+
+def _require_signoff_after_deltas(round_dir: Path, artifact: str, signed_at: datetime, signoff_rel: str) -> None:
+    directory = round_dir / REVIEW_DELTA_DIR_REL
+    try:
+        paths = sorted(directory.iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise ValueError(f"unreadable review delta directory {REVIEW_DELTA_DIR_REL}. Re-run the review.") from exc
+    for path in paths:
+        if not path.name.endswith(".json"):
+            continue
+        rel = path.relative_to(round_dir).as_posix()
+        try:
+            delta = json.loads(path.read_text(encoding="utf-8"))
+            current = delta["current_artifact_path"]
+            stamp = datetime.fromisoformat(delta["generated_at"])
+            if not isinstance(current, str) or not is_safe_round_relative_path(current) or stamp.tzinfo is None:
+                raise ValueError("invalid review delta path or timestamp")
+        except (OSError, ValueError, KeyError, TypeError, RecursionError) as exc:
+            raise ValueError(f"unreadable review delta {rel}. Re-run the review.") from exc
+        if current == artifact and stamp >= signed_at:
+            raise ValueError(
+                f"{rel}: delta at or after reviewer sign-off {signoff_rel} for {artifact}. Re-run the review."
+            )
 
 
 def validate_required_checks(
@@ -372,6 +452,7 @@ def build_review_approval_payload(
     used_findings: str = "",
     reviewer_provider: str = "",
     run_id: str = "",
+    signed_hashes: dict[str, str] | None = None,
     manifest: dict[str, Any] | None = None,
     required_checks: tuple[str, ...] = (),
     approval_path: str = "work/reviews/review_record_review.json",
@@ -396,6 +477,10 @@ def build_review_approval_payload(
             raise ValueError(f"{label} must be relative inside the round")
         if not (round_dir / rel_path).is_file():
             raise ValueError(f"{label} file does not exist: {rel_path}")
+    # Keep a Claude approval bound to the handback through the final validation against disk.
+    hashes = signed_hashes
+    if hashes is None:
+        hashes = {rel: sha256_file(round_dir / rel) for rel in (reviewed_artifact_path, review_basis_path)}
     payload: dict[str, Any] = {
         "schema_version": REVIEW_APPROVAL_SCHEMA,
         "case_id": case_id,
@@ -406,9 +491,9 @@ def build_review_approval_payload(
         "verdict": verdict.strip().lower(),
         "blocking_findings_count": blocking_findings_count,
         "reviewed_artifact_path": reviewed_artifact_path,
-        "reviewed_artifact_sha256": sha256_file(round_dir / reviewed_artifact_path),
+        "reviewed_artifact_sha256": hashes[reviewed_artifact_path],
         "review_basis_path": review_basis_path,
-        "review_basis_sha256": sha256_file(round_dir / review_basis_path),
+        "review_basis_sha256": hashes[review_basis_path],
         "checks_observed": checks_observed,
         "limitations": limitations,
         "timestamp": timestamp,

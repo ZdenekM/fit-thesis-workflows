@@ -95,9 +95,14 @@ Under Claude the reviewer writes only `outputs/vedouci_posudek_revidovany.md`
 write guard refuses the approval record, so it returns the verdict, the
 blocking-findings count, the review basis, the checks it read or could not run,
 and the limitations in its final message. The parent runs
-`scripts/check-supervisor-report` and writes the record with
-`scripts/write-review-approval --profile supervisor-report --provider claude`
-from that handback. Under Codex the reviewer does both.
+`scripts/check-supervisor-report` and
+`scripts/init-review-manifest --run-checks <case-id> [round-id]`, then writes
+the record with `scripts/write-review-approval --profile supervisor-report
+--provider claude --run-id <the reviewer's agent id>` from that handback. The
+handback froze the reviewed output and the draft
+(`work/reviews/signoffs/<agent id>.json`), and the writer refuses when either
+changed since, so leave the reviewed output exactly as you approve it before
+you finish. Under Codex the reviewer does both.
 
 Material edits after review reopen draft state. The supervisor still must
 confirm grade, points, official text, and private student comment in
@@ -117,9 +122,9 @@ Supervisor-report review packets must list both owned outputs,
 [round-id]`. If that contract is absent, ask the parent session to regenerate
 packets before reviewing.
 
-After writing the reviewed output and approval record, ask the parent session to
-refresh provenance with `scripts/init-review-manifest --run-checks <case-id>
-[round-id]`. The report is still not ready for IS until the human supervisor
+Run `scripts/init-review-manifest --run-checks <case-id> [round-id]` after the
+reviewed output passes its checks and BEFORE the approval: the approval writer
+refuses until the manifest records those passed checks. The report is still not ready for IS until the human supervisor
 confirms it with `scripts/confirm-supervisor-report` and
 `scripts/review-round-closeout --profile supervisor_report` passes.
 

@@ -5,8 +5,8 @@ repo_root="$(git rev-parse --show-toplevel)"
 case_id="__supervisor_report_smoke_$$"
 round_id="round-a"
 round_dir="$repo_root/cases/$case_id/rounds/$round_id"
-out_file="/tmp/supervisor-report-smoke.$$.out"
-err_file="/tmp/supervisor-report-smoke.$$.err"
+out_file="${TMPDIR:-/tmp}/supervisor-report-smoke.$$.out"
+err_file="${TMPDIR:-/tmp}/supervisor-report-smoke.$$.err"
 
 cleanup() {
   rm -f "$out_file" "$err_file"
@@ -461,6 +461,12 @@ draft = (round_dir / draft_rel).read_text(encoding="utf-8")
 (round_dir / reviewed_rel).write_text(draft.replace("# Návrh posudku vedoucího", "# Posudek vedoucího"), encoding="utf-8")
 PY
 
+agent_id=supervisor-report-review-1
+basis=work/vedouci_posudek_draft.md
+CLAUDE_PROJECT_DIR="$repo_root" CLAUDE_REVIEW_CASE="$case_id" CLAUDE_REVIEW_ROUND="$round_id" \
+  python3 "$repo_root/.claude/hooks/pre_tool_use_reviewer_signoff.py" <<JSON
+{"hook_event_name":"PreToolUse","tool_name":"SubagentHandback","agent_id":"$agent_id","agent_type":"thesis-supervisor-report-reviewer","session_id":"smoke","tool_input":{"message":"Approved, zero blockers. Basis: $basis. Parent to run validators. Synthetic report only."}}
+JSON
 expect_success "trace and draft check" "$repo_root/scripts/check-supervisor-report" "$case_id" "$round_id"
 
 expect_success "init manifest before approval" "$repo_root/scripts/init-review-manifest" "$case_id" "$round_id"
@@ -496,6 +502,7 @@ expect_success "run helper checks before approval" "$repo_root/scripts/init-revi
 expect_success "write supervisor report approval" \
   "$repo_root/scripts/write-review-approval" \
   --profile supervisor-report \
+  --provider claude --run-id "$agent_id" --review-basis "$basis" \
   --reviewer-agent supervisor-report-reviewer \
   --check check-supervisor-report-ready \
   --check check-supervisor-report \

@@ -1,4 +1,16 @@
-from thesis_review_workflow.cli.check_private import PRIVATE_MARKDOWN_RE, is_sensitive_artifact
+from thesis_review_workflow.cli.check_private import (
+    PRIVATE_MARKDOWN_RE,
+    allowed_sensitive_tracked,
+    is_sensitive_artifact,
+)
+
+
+def test_reviewer_signoffs_are_private_in_any_tracked_tree() -> None:
+    for prefix in ("", "docs/", "templates/"):
+        path = f"{prefix}work/reviews/signoffs/agent-1.json"
+        assert is_sensitive_artifact(path)
+        assert not allowed_sensitive_tracked(path)
+    assert not is_sensitive_artifact("docs/signoffs/agent-1.json")
 
 
 def test_theses_similarity_artifacts_are_private() -> None:

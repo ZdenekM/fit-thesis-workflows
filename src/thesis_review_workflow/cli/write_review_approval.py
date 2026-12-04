@@ -23,6 +23,7 @@ from thesis_review_workflow.review_approvals import (
     ReviewApprovalProfile,
     build_review_approval_payload,
     require_review_approval_path,
+    require_reviewer_signoff,
     required_checks_for_review_approval,
     resolve_review_basis,
     validate_review_approval_artifact,
@@ -56,7 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--reviewer-role", default="")
     parser.add_argument("--reviewer-agent", default="")
     parser.add_argument("--provider", default="", help="Provider that ran the reviewer (e.g. codex, claude).")
-    parser.add_argument("--run-id", default="", help="Opaque run identifier for this review, for provenance.")
+    parser.add_argument("--run-id", default="", help="Review run identifier. For a Claude sign-off, pass the agent ID.")
     parser.add_argument("--human-reviewer", default="")
     parser.add_argument("--verdict", choices=["approved", "pass"], default="approved")
     parser.add_argument("--blocking-findings-count", type=int, default=0)
@@ -159,6 +160,10 @@ def main(argv: list[str] | None = None) -> int:
         )
         reviewer_agent, human_reviewer = reviewer_identity(args)
         checks_observed = sorted(dict.fromkeys(args.checks_observed))
+        signed_hashes = None
+        profile = APPROVAL_PROFILES.get(args.profile)
+        if args.provider == "claude" and profile and profile.claude_agent_type:
+            signed_hashes = require_reviewer_signoff(round_dir, profile, args.run_id, review_basis)
         payload = build_review_approval_payload(
             round_dir,
             case_id=args.case_id,
@@ -178,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
             used_findings=args.used_findings,
             reviewer_provider=args.provider,
             run_id=args.run_id,
+            signed_hashes=signed_hashes,
             manifest=read_manifest(round_dir / MANIFEST_REL),
             required_checks=required_checks,
             approval_path=approval_path,

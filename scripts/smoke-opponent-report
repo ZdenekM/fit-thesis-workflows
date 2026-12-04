@@ -4,8 +4,8 @@ set -euo pipefail
 repo_root="$(git rev-parse --show-toplevel)"
 case_prefix="__opponent_report_smoke_$$"
 created_cases=()
-out_file="/tmp/opponent-report-smoke.$$.out"
-err_file="/tmp/opponent-report-smoke.$$.err"
+out_file="${TMPDIR:-/tmp}/opponent-report-smoke.$$.out"
+err_file="${TMPDIR:-/tmp}/opponent-report-smoke.$$.err"
 
 cleanup() {
   local case_id
@@ -1083,6 +1083,36 @@ trace_path.write_text(json.dumps(trace, indent=2, ensure_ascii=False) + "\n", en
 PY
 }
 
+reviewer_handback() {
+  local agent_id=$1 basis=$2
+  CLAUDE_PROJECT_DIR="$repo_root" CLAUDE_REVIEW_CASE="$case_id" CLAUDE_REVIEW_ROUND=round-a \
+    python3 "$repo_root/.claude/hooks/pre_tool_use_reviewer_signoff.py" <<JSON
+{"hook_event_name":"PreToolUse","tool_name":"SubagentHandback","agent_id":"$agent_id","agent_type":"thesis-opponent-report-reviewer","session_id":"smoke","tool_input":{"message":"Approved, zero blockers. Basis: $basis. Parent to run validators. Synthetic smoke review only."}}
+JSON
+}
+
+approve_report() {
+  local agent_id=$1 basis=$2
+  expect_success "write opponent report review approval for $basis" \
+    "$repo_root/scripts/write-review-approval" "$case_id" round-a \
+    --profile opponent-report-review --provider claude --run-id "$agent_id" \
+    --review-basis "$basis" --reviewer-agent smoke-report-reviewer \
+    --check check-opponent-report:canonical \
+    --check check-opponent-report:clean \
+    --check check-report-calibration \
+    --check check-review-wave.opponent-report.draft \
+    --limitation "Synthetic smoke review only." \
+    --notes "Synthetic independent report-review approval."
+  python3 - "$round_dir/work/reviews/opponent_report_review.json" "$agent_id" "$basis" <<'PY'
+import json
+import pathlib
+import sys
+
+payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert payload["run_id"] == sys.argv[2] and payload["review_basis_path"] == sys.argv[3], payload
+PY
+}
+
 case_id="${case_prefix}_valid"
 make_case "$case_id"
 round_dir="$repo_root/cases/$case_id/rounds/round-a"
@@ -1126,6 +1156,12 @@ expect_success "case doctor includes calibrated report draft" "$repo_root/script
 expect_output "opponent report draft"
 expect_success "manifest validates with final closeout" "$repo_root/scripts/check-review-manifest" --require-complete "$case_id" round-a
 
+canonical_basis=work/oponent_posudek_draft.md
+clean_basis=outputs/oponent_posudek_navrh.md
+write_report_review_feedback "$round_dir/outputs/feedback_k_posudku.md"
+# A reviewer can return the canonical draft as its basis before a clean proposal exists.
+test ! -e "$round_dir/$clean_basis"
+reviewer_handback opponent-draft-review "$canonical_basis"
 expect_success "export clean proposal for report review closeout" \
   "$repo_root/scripts/export-opponent-report" --force "$case_id" round-a
 expect_success "clean proposal passes before report review closeout" \
@@ -1138,7 +1174,6 @@ if grep -Fq "## 12. Před odevzdáním" "$round_dir/outputs/oponent_posudek_navr
   echo "Unexpected pre-submission section in clean opponent report proposal" >&2
   exit 1
 fi
-write_report_review_feedback "$round_dir/outputs/feedback_k_posudku.md"
 expect_success "opponent materials round start writes old profile trace" \
   "$repo_root/scripts/review-round-start" --profile opponent_materials "$case_id" round-a
 expect_success "opponent materials role plan writes old profile plan" \
@@ -1163,6 +1198,13 @@ expect_success "opponent report review role plan" \
   "$repo_root/scripts/prepare-review-round" --profile opponent_report_review "$case_id" round-a
 grep -Fq "outputs/oponent_posudek_navrh.md" "$round_dir/work/opponent_packets/report_review.md"
 grep -Fq "work/report_calibration_basis.json" "$round_dir/work/opponent_packets/report_review.md"
+reviewer_handback opponent-clean-review "$clean_basis"
+expect_success "canonical report passes after handback" \
+  "$repo_root/scripts/check-opponent-report" --mode canonical "$case_id" round-a
+expect_success "clean proposal passes after handback" \
+  "$repo_root/scripts/check-opponent-report" --mode clean "$case_id" round-a
+expect_success "report calibration passes after handback" \
+  "$repo_root/scripts/check-report-calibration" "$case_id" round-a
 expect_success "generated report draft wave passes before final review" \
   "$repo_root/scripts/check-review-wave" --workflow opponent_report --wave draft "$case_id" round-a
 register_report_review_role_outputs "$case_id" round-a
@@ -1170,25 +1212,8 @@ expect_success "init manifest before report review approval" "$repo_root/scripts
 mark_optional_evidence_limitations_for_report_review "$round_dir"
 expect_success "agent coverage accepts current report-review limitations" \
   "$repo_root/scripts/check-agent-coverage" "$case_id" round-a
-expect_success "write opponent report review approval" \
-  "$repo_root/scripts/write-review-approval" "$case_id" round-a \
-  --profile opponent-report-review \
-  --reviewer-agent smoke-report-reviewer \
-  --check check-opponent-report:canonical \
-  --check check-opponent-report:clean \
-  --check check-report-calibration \
-  --check check-review-wave.opponent-report.draft \
-  --limitation "Synthetic smoke review only." \
-  --notes "Synthetic independent report-review approval." \
-  --timestamp 2026-05-18T12:05:00Z
-python3 - "$round_dir/work/reviews/opponent_report_review.json" <<'PY'
-import json
-import pathlib
-import sys
-
-payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-assert payload["review_basis_path"] == "outputs/oponent_posudek_navrh.md", payload
-PY
+approve_report opponent-draft-review "$canonical_basis"
+approve_report opponent-clean-review "$clean_basis"
 expect_success "refresh common briefing after report approval" \
   "$repo_root/scripts/refresh-round-hashes" --generated-at 2026-05-18T12:06:00Z "$case_id" round-a
 expect_success "refresh report review packets after approval briefing refresh" \

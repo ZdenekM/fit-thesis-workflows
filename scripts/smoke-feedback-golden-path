@@ -197,11 +197,12 @@ check_final() {
 }
 
 approve() {
+  local command=(scripts/write-review-approval "$case_id" "$round_id" --profile supervisor-feedback
+    --provider "$provider" --reviewer-agent "$provider-reviewer" "$@")
   # Step 23/28 order: the final's checks are recorded in the manifest first,
   # because the approval writer refuses without passed helper-check records.
   # Pin that refusal, so the skills' reason for the order stays true.
-  if scripts/write-review-approval "$case_id" "$round_id" --profile supervisor-feedback \
-      --provider "$provider" --reviewer-agent "$provider-reviewer" "$@" >"$TMPDIR/approval" 2>&1; then
+  if "${command[@]}" >"$TMPDIR/approval" 2>&1; then
     echo "$provider: approval was written before the manifest recorded the final's checks" >&2
     exit 1
   fi
@@ -209,16 +210,37 @@ approve() {
     cat "$TMPDIR/approval" >&2
     exit 1
   }
+  if [[ $provider == claude ]]; then
+    cp "$round_dir/$final" "$TMPDIR/signed-feedback.md"
+    echo '- [ ] Uveďte velikost vzorku také v závěru.' >>"$round_dir/$final"
+    check_final
+    checked scripts/init-review-manifest --run-checks "$case_id" "$round_id"
+    if "${command[@]}" >"$TMPDIR/approval" 2>&1; then
+      echo "Claude approval accepted an edit made after the handback" >&2
+      exit 1
+    fi
+    local expected="ERROR: $final: hash differs from reviewer sign-off work/reviews/signoffs/$agent_id.json. Re-run the review."
+    grep -Fxq "$expected" "$TMPDIR/approval" || {
+      cat "$TMPDIR/approval" >&2
+      exit 1
+    }
+    cp "$TMPDIR/signed-feedback.md" "$round_dir/$final"
+    check_final
+  fi
   checked scripts/init-review-manifest --run-checks "$case_id" "$round_id"
-  checked scripts/write-review-approval "$case_id" "$round_id" --profile supervisor-feedback \
-    --provider "$provider" --reviewer-agent "$provider-reviewer" "$@"
+  checked "${command[@]}"
 }
 
 claude_round() {
+  local agent_id=feedback-review-1
   review_draft
+  CLAUDE_PROJECT_DIR="$repo_root" CLAUDE_REVIEW_CASE="$case_id" CLAUDE_REVIEW_ROUND="$round_id" \
+    python3 .claude/hooks/pre_tool_use_reviewer_signoff.py <<JSON
+{"hook_event_name":"PreToolUse","tool_name":"SubagentHandback","agent_id":"$agent_id","agent_type":"thesis-supervisor-feedback-reviewer","session_id":"smoke","tool_input":{"message":"Approved, zero blockers. Basis: $draft. Parent to run validators. Synthetic evidence only."}}
+JSON
   check_final
   # Claude returns these fields; the parent runs the validators and writes the record.
-  approve --verdict approved --blocking-findings-count 0 --review-basis "$draft" \
+  approve --run-id "$agent_id" --verdict approved --blocking-findings-count 0 --review-basis "$draft" \
     --check check-supervisor-ready --check check-feedback-language --check check-feedback-output \
     --limitation "Only synthetic evidence was reviewed."
 }
