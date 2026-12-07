@@ -187,6 +187,27 @@ def test_a_send_outweighs_a_later_withheld_and_names_an_older_source(tmp_path: P
     assert round_delivery_summary(round_dir).startswith("an earlier version sent 2026-11-03")
 
 
+def test_prior_feedback_summary_tracks_direct_markdown_alongside_pdf_delivery(tmp_path: Path, monkeypatch) -> None:
+    _root, round_dir = make_round(tmp_path, monkeypatch)
+    feedback = round_dir / "outputs" / "feedback_student.md"
+    feedback.write_text("version A", encoding="utf-8")
+    (round_dir / "outputs" / "other.md").write_bytes(feedback.read_bytes())
+    assert run("case-a", "--artifact", "outputs/other.md", "--date", "2026-11-01") == 0
+    assert "the sent file is not tied to" in round_delivery_summary(round_dir)
+
+    assert run("case-a", "--artifact", "outputs/feedback_student.md", "--date", "2026-11-02") == 0
+    assert round_delivery_summary(round_dir) == "sent 2026-11-02"
+
+    feedback.write_text("version B", encoding="utf-8")
+    assert round_delivery_summary(round_dir).startswith("an earlier version sent 2026-11-02")
+    render(round_dir, b"PDF of B")
+    assert run("case-a", "--date", "2026-11-03") == 0
+    assert round_delivery_summary(round_dir) == "sent 2026-11-03"
+
+    feedback.write_text("version A", encoding="utf-8")
+    assert round_delivery_summary(round_dir) == "sent 2026-11-02"
+
+
 def test_malformed_records_and_an_unreadable_log_are_not_sends(tmp_path: Path, monkeypatch) -> None:
     _root, round_dir = make_round(tmp_path, monkeypatch)
     append_operation(

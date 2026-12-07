@@ -141,10 +141,9 @@ def undelivered_renders(round_dir: Path) -> list[FinalRender]:
 def round_delivery_summary(round_dir: Path) -> str:
     """One phrase for indexes: what the student received of this round's current feedback.
 
-    Decisions are matched to the current `outputs/feedback_student.md` through the logged render's
-    source digest; log order breaks ties. A send of the current version wins; a send of an earlier
-    version says so, because the student must not be held to text they never received; a withheld
-    decision counts only for the current version or for the round as a whole.
+    A direct Markdown delivery supplies the source digest itself. A PDF delivery uses the logged
+    render's source digest. A send of the current version takes precedence over earlier sends.
+    Log order breaks ties. A withheld decision counts for its version or for the round as a whole.
     """
 
     feedback = round_dir / FEEDBACK_REL
@@ -153,6 +152,8 @@ def round_delivery_summary(round_dir: Path) -> str:
     current_sent = earlier_sent = unbound_sent = withheld = None
     for record in delivery_records(round_dir):
         source = sources.get(record.sha256, "") if record.sha256 else ""
+        if record.artifacts == (FEEDBACK_REL,):
+            source = record.sha256
         if record.status == "sent":
             if not source:
                 unbound_sent = record
