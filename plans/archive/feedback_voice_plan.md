@@ -36,7 +36,7 @@ Updated both skills and the local supervisor preference. The independent reviewe
 
 ## Decision Log
 
-Use the existing writing and review steps. Put the supervisor's preferred placement in the private profile. The operator clarified that written feedback should cover consequential issues missed at the meeting, including those that need action first.
+Use the existing writing and review steps. The operator clarified that early attribution of AI contributions applies to every supervisor. The shared feedback skills own this rule, and the duplicate in the private profile was removed. Written feedback should also cover consequential issues missed at the meeting, including those that need action first.
 
 The independent design review asked for a mixed example that checks attribution early and leaves room for the supervisor's own advice. Accepted and verified, including drafting-only assistance and an unknown tester identified only through a test report.
 
