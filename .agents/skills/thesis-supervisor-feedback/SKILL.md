@@ -30,7 +30,7 @@ cases/<case-id>/rounds/<round-id>/
   outputs/
 ```
 
-If the user names a specific round, use it. Otherwise read `current-round.txt`; if it is missing, use the newest round directory.
+Use the round identified by the operator or the consultation briefing. For feedback outside a consultation with no round specified, read `current-round.txt`; if it is missing, use the newest round directory.
 
 ## Consultation Preparation
 
@@ -39,16 +39,14 @@ meeting, before any feedback), write `work/meeting_briefing.md` from
 `templates/meeting-briefing.md` in the consultation round; the feedback written after the
 meeting belongs to the same round.
 
-- One round per consultation. Reuse the current round only while it has no
-  `outputs/feedback_student.md`; otherwise start one with
-  `scripts/import-round --kind supervisor_feedback <case-id> <label>`, so the feedback of an
-  earlier consultation, sent or not, is never overwritten.
+- Use one chat and one supervisor-feedback round per consultation. Resolve the student and meeting first. Resume a round already identified for this meeting by the operator, its briefing or its intake notes. For a new meeting start a round with `scripts/import-round --kind supervisor_feedback <case-id> <label>` unless one was already set up for that meeting. A missing final Markdown does not establish that an existing round belongs to today's meeting. If a request to resume fits two meetings, ask which one before writing.
+- Keep the resolved case and round IDs from preparation through dictation, review, closeout, PDF rendering and delivery recording. Pass them explicitly to round-aware helpers and reviewers. In a fresh chat, the path to the consultation's briefing identifies both. An advance of `current-round.txt` in another chat must not redirect this work.
 - Bring in what the student has: the working document through `scripts/import-working-doc`
   (fetched through a Drive connector when one is available, after checking whether it
   changed since the last import); a shared repository as `thesis-github-code-intake`
   describes, pinned with `--commit` and named under "Materials read"; other artifacts as the
   operator shares them (`docs/optional-connectors.md` covers Figma and the browser fallback).
-  Read the extract's comments and the change report.
+  Name the exact import and repository commit read in the briefing. Read the extract's comments and the change report.
 - Take what was agreed last time from the previous round's `## Operator Clarifications` in
   `notes/round-notes.md` and from its feedback as the delivery record shows it sent (step 11
   below). A previous briefing's proposed agreement is only a proposal: use it when nothing
@@ -65,13 +63,7 @@ meeting belongs to the same round.
   roles, and any helper that reads thesis text uses the strongest available model.
 - Answer in chat with the TL;DR, the questions for the student, and what you need from the
   operator; give the path to the full briefing.
-- After the meeting the operator dictates the outcome. If they decide that nothing goes to
-  the student this time, record `scripts/mark-sent <case-id> [round-id] --withheld "<reason>"`
-  instead of writing feedback. Otherwise continue with the Process below: its clarification
-  gate starts from the briefing's after-the-meeting list (whatever its heading is called in
-  the operator's language), and every judgment or source statement taken over from the
-  briefing is a hypothesis verified like `Supervisor Notes to Verify`; the full-text rule for
-  sources applies to the feedback on its own.
+- After the meeting, record what the operator says was agreed in this round's `notes/round-notes.md` under `## Operator Clarifications`. When preparation overlapped another meeting, check the preceding meeting's actual agreement and delivery as of this consultation before judging progress. Continue with the feedback process below. Use the briefing's after-the-meeting list for unresolved questions and verify any briefing judgments or source claims used in feedback. When the request or the effective profile calls for a PDF, finish with the dated approved attachment in step 24. If Quarto is missing or rendering fails, report the reason and keep the requested PDF pending. Record an explicit decision to withhold delivery with `scripts/mark-sent <case-id> <round-id> --withheld "<reason>"`.
 
 ## Process
 
@@ -81,7 +73,7 @@ meeting belongs to the same round.
 4. Run `scripts/check-feedback-language --config-only <case-id>`. If it fails, stop before drafting and fix `Student feedback language` in `case.md`; missing or empty means `cs`, supported values are only `cs` and `en`.
 5. Read the effective profile files from the readiness output, or rerun `scripts/check-reviewer-profile <case-id>` if the file list is no longer visible. Profiles apply only to preference conflicts. They never override case workflow configuration, readiness gates, output language, evidence requirements, verified supervisor notes, or this skill.
 6. Read `current-round.txt`, `case.md`, `notes/assignment.md`, `notes/supervisor-intake.md`, `notes/supervisor-reading-pass.md` when it exists, and `notes/round-notes.md`. Resolve and keep the configured student feedback language. A round without a reading pass is normal; `scripts/check-supervisor-ready` validates one that is present.
-7. A student's working document (a shared Google Doc, as `.docx`) enters the round only through `scripts/import-working-doc <case-id> <file.docx> [round-id]`, whether the operator downloaded it or a Google Drive connector exported it as Word (`docs/optional-connectors.md`; with such a connector, fetch the document yourself from the `Working document:` link in `case.md` and check its modification and comment times first); never convert it ad hoc. Read its `extracted/working-doc-<id>.md`, including the `## Comments` section (the supervisor-student dialogue in the document), and its `extracted/working-doc-<id>.changes.md` before judging what changed since the last round. Declare it as round material with `--working-doc inputs/working-doc-<id>.docx` on `scripts/review-round-start`, and hand the extract and the changes report to the role agents that read the text. Enumerate `inputs/`, `extracted/`, `notes/`, and earlier `outputs/feedback_student.md` artifacts. Treat the submitted PDF as the authoritative rendered thesis artifact. If a PDF has no extracted text and `pdftotext` is available, run `scripts/extract-pdf-text` into the round's `extracted/` directory. Use `pdf-reader-mcp` only as an optional targeted detail layer for page ranges, metadata, page counts, figures/tables, layout-sensitive checks, or ambiguous extraction; absence of that MCP is a limitation, not a blocker.
+7. For feedback after a prepared consultation, use the working-document import and repository commit identified in that meeting's briefing. Bring later material into that round only when the supervisor includes it in the feedback scope, and identify what arrived after the meeting. For a new working-document intake follow the import procedure below. A student's working document (a shared Google Doc, as `.docx`) enters the round only through `scripts/import-working-doc <case-id> <file.docx> [round-id]`, whether the operator downloaded it or a Google Drive connector exported it as Word (`docs/optional-connectors.md`; for a new intake with such a connector, fetch the document yourself from the `Working document:` link in `case.md` and check its modification and comment times first); never convert it ad hoc. Read its `extracted/working-doc-<id>.md`, including the `## Comments` section (the supervisor-student dialogue in the document), and its `extracted/working-doc-<id>.changes.md` before judging what changed since the last round. Declare it as round material with `--working-doc inputs/working-doc-<id>.docx` on `scripts/review-round-start`, and hand the extract and the changes report to the role agents that read the text. Enumerate `inputs/`, `extracted/`, `notes/`, and earlier `outputs/feedback_student.md` artifacts. Treat the submitted PDF as the authoritative rendered thesis artifact. If a PDF has no extracted text and `pdftotext` is available, run `scripts/extract-pdf-text` into the round's `extracted/` directory. Use `pdf-reader-mcp` only as an optional targeted detail layer for page ranges, metadata, page counts, figures/tables, layout-sensitive checks, or ambiguous extraction; absence of that MCP is a limitation, not a blocker.
 8. State review limits before analysis: what was available, what was static-only, and what was not checked.
 9. If code is present only as an archive in `inputs/`, prepare an inspectable copy under `work/code/` before delegating to read-only reviewers. If the code is available through GitHub repo/PR URLs, `thesis-github-code-intake` runs first among the role agents, after the operator clarification gate, and its `outputs/github_code_intake.md` stays internal evidence; declaring the source and preparing `work/code/` are deterministic and happen here. In an early round with no submitted archive, the round should declare the source with `scripts/review-round-start --profile supervisor_feedback --code-source github <case-id> [round-id]`, or on an already-started round with `scripts/prepare-review-round --code-source github <case-id> [round-id]`; that makes the intake a required next action instead of leaving the round silent about code. Note that a declaration blocks the wave gate and closeout until the intake exists or a typed `github_intake` limitation is accepted.
 10. Inventory all current inputs and work artifacts, but start analysis from compact current evidence: `work/common_briefing.json`, `work/current_evidence_snapshot.json`, materiality decisions, role packets, reusable standalone evidence, `work/context/evidence_capsules.json`, and `work/context/claim_review_basis.json` when present. Open formal assignment notes, thesis PDF text/extracts, LaTeX sources, code, README, configs, experiment notes, screenshots, or human notes only for explicit triggers: changed fingerprints, missing anchors, contradiction, P0/P1 verification, reviewer challenge, unsupported synthesis wording, or role scope that cannot be resolved from current capsule refs. Use LaTeX/Overleaf source zips for text diffs, search, and precise evidence; do not build them by default unless the user explicitly asks or no rendered PDF is available.
@@ -153,7 +145,7 @@ meeting belongs to the same round.
 19. For `predfinalni verze`, `finalni kontrola`, final sprint, or explicit formal/typography requests, run `thesis-typography-formal-review`. Keep detailed evidence in `outputs/typography_formal_review.md`; in `outputs/feedback_student.md`, summarize repeated patterns and repair workflow, not a line-by-line error list.
 20. If an imported Theses.cz similarity report is present, run `thesis-theses-similarity-review` before synthesis or record a typed limitation. Keep no-concern or resolved findings silent in student-facing feedback; surface only material unresolved concerns or concrete student actions.
 21. Prioritize issues by impact on current phase. Do not list every possible improvement.
-22. In DEEP mode, perform a critical second pass before treating the output as final. When a first draft was produced by another agent or model, write it to `work/feedback_student_draft.md` and have a different reviewer agent run `thesis-supervisor-feedback-review` before `outputs/feedback_student.md` is treated as sendable.
+22. In DEEP mode, perform a critical second pass before treating the output as final. When a first draft was produced by another agent or model, write it to `work/feedback_student_draft.md` and have a different reviewer agent run `thesis-supervisor-feedback-review` before `outputs/feedback_student.md` is treated as sendable. For a Claude parent handing the draft to Codex, follow [Claude hands a feedback draft to Codex](../../../docs/agent-workflow.md#claude-hands-a-feedback-draft-to-codex).
 23. After each role output is written, use `scripts/register-review-artifact`
     or its sidecar path so `work/review_manifest.json` records generator role,
     source hashes, checks, limitations, and synthesis use as the output is

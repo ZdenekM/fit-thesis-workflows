@@ -15,7 +15,7 @@ any source. Delete these comments.
 -->
 
 Consultation: <date and time; from the booking calendar when a connector shows it, else from the operator>
-Materials read: <working-document import and what changed since the last one; repository commit; Figma or other artifacts>
+Materials read: <exact working-document import path, changes since the last import, repository commit and other artifacts used for this meeting>
 Not read: <what was unavailable and why; it limits every statement below>
 Needs from you before the meeting: <sources to fetch (title, authors, year, DOI), artifacts to share, delivery of the last feedback when it is "not recorded"; or "nothing">
 
@@ -30,8 +30,10 @@ missing artifact). -->
 <!-- What was agreed at the last consultation (the previous round's Operator Clarifications)
 and the priorities of the last feedback the delivery record shows as sent, each with its
 status: done / partly / not yet / cannot tell. A previous briefing's proposal counts only
-when nothing else records the agreement, marked "proposed, not confirmed". Feedback whose
-delivery is "not recorded" goes to the header's "Needs from you" line. -->
+when nothing else records the agreement, marked "proposed, not confirmed". When reopening
+an advance briefing before the meeting, refresh the preceding meeting's agreement and
+delivery and update the questions they affect. Feedback whose delivery is "not recorded"
+goes to the header's "Needs from you" line. -->
 
 | Agreed or requested | Status | Evidence |
 | --- | --- | --- |
@@ -82,5 +84,5 @@ the next briefing checks that. -->
 ## After the Meeting
 
 <!-- What the agent will need from the supervisor afterwards: what was agreed, what was
-not discussed, the next consultation date, and whether to write feedback at all. The
+not discussed, and the next consultation date if agreed. The
 clarification gate of the feedback workflow asks about what this list leaves open. -->

@@ -33,7 +33,7 @@ repeat the recommendation in the same session and never block work on it.
   `lastCommentedTime` names no author. Take comment authors and dates from the
   import's extract, and state only the activity this evidence establishes.
 - Export it as Word (`application/vnd.openxmlformats-officedocument.wordprocessingml.document`)
-  and pass the saved file to `scripts/import-working-doc <case-id> <file.docx>`.
+  and pass the saved file to `scripts/import-working-doc <case-id> <file.docx> <round-id>` for the meeting being prepared. When resuming that meeting, use the import named in its briefing.
   The export carries the comment threads and images, and it is content-identical
   to the operator's manual download. Never import a plain-text export or a Docs
   API text dump: both lose comments and images. A Docs read is fine for a quick

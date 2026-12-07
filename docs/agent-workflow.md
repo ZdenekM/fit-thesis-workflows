@@ -49,12 +49,52 @@ exist; provider *selection* is applied by the parent following this document
 |---|---|---|
 | Codex | Codex `.codex/agents/*` | existing multi-agent path |
 | Claude | Claude `.claude/agents/*` | Claude parent spawns the named subagent |
-| Claude | Codex (single bridge) | one `codex exec` review command |
+| Claude | Codex | for supervisor feedback, one `codex exec` coordinator launches the named Codex reviewer as described below |
 | both | generate with parent, review with the other | sequential; one coordinator owns both launches |
 
 At most **two** spawned workflow agents will be live at any time, globally
 across providers (excluding the single parent/orchestrator session). Reviewer
 adapters will not receive the `Agent` tool.
+
+### Claude hands a feedback draft to Codex
+
+The Claude parent finishes the evidence and calibration waves, registers its
+`work/feedback_student_draft.md` and passes the draft wave for the meeting's
+case and round. It passes those same two IDs to the bridge. Start it after the
+other agents finish so the coordinator and reviewer have both available slots.
+Run this POSIX example from the repository root with this checkout's Codex
+project configuration enabled. Set `case_id` and `round_id` from the briefing's
+path, `cases/<case-id>/rounds/<round-id>/work/meeting_briefing.md`. The
+ephemeral coordinator gives the reviewer a fresh context
+because a full-history fork needs a persisted parent conversation.
+
+```bash
+codex exec --ephemeral --sandbox workspace-write -c approval_policy=never \
+  "Coordinate the final supervisor-feedback review for case ${case_id:?set case_id}, round ${round_id:?set round_id}.
+Use that explicit pair in every workflow command. Spawn the independent reviewer with
+agent_type=thesis_supervisor_feedback_reviewer and fork_turns=none. Include
+.agents/skills/thesis-supervisor-feedback-review/SKILL.md and the case and round IDs in its task.
+If the spawn tool does not expose that argument or role, stop and report the blocker.
+Give it the registered draft work/feedback_student_draft.md, the round evidence and its role's
+write scope. Have it independently review the evidence, write outputs/feedback_student.md,
+run its validators and hand back its verdict, checks, review basis and limitations.
+If it approves, register the final under the draft's generator agent from the manifest
+with --role thesis-supervisor-feedback --review-scope sendable_final and
+--review-basis-path work/feedback_student_draft.md. As its coordinator, run
+scripts/init-review-manifest --run-checks with the case and round. Resume the same
+reviewer to verify its final and basis and write its own approval using
+scripts/write-review-approval --profile supervisor-feedback --provider codex,
+its actual --reviewer-agent ID, --review-basis, observed checks and limitations.
+After the approval, stop and return the reviewer ID, verdict and paths of the
+final and approval. Leave closeout and rendering to Claude. Report any blocker."
+```
+
+Claude reads the approval at `work/reviews/supervisor_feedback_review.json`
+in the named round and checks its provider, reviewer, verdict and reviewed paths
+against the handback. On approval, Claude runs
+`scripts/review-round-closeout --profile supervisor_feedback "$case_id" "$round_id"`
+and follows the feedback skill's rendering step. On a blocker or missing approval,
+keep the feedback in draft and report what prevented closeout.
 
 ## Developer-track Codex review
 
@@ -152,16 +192,16 @@ Windows operators use the Codex path until the packaged native launcher lands
 *default* (`model: opus`, `effort: xhigh`) rather than `inherit`, mirroring the
 Codex `gpt-6.2-astra`/`xhigh` pin. Note this is the frontmatter default only —
 environment (`CLAUDE_CODE_SUBAGENT_MODEL`) or per-invocation selection can
-override it, so B3 validates the *effective* launched model/effort before
-treating a Claude pass as a semantic review.
+override it. The parent checks the effective model and effort when launching a
+semantic review. Automatic validation of the effective launch remains open.
 
 ## Parent-mediated protocol (Claude reviewers)
 
 A Claude reviewer subagent is read-only-plus-its-own-output: it uses
 `Read`/`Grep`/`Glob` and writes only its **analysis output** (its `claude_writes`
 scope in the registry). Anything that needs shell, network, or a hash-bound
-record is performed by the **parent** on the reviewer's behalf, so every reviewer
-role can run under Claude without granting the subagent shell/network/MCP:
+record is performed by the **parent** on the reviewer's behalf for the roles
+with a Claude adapter:
 
 | Role(s) | Claude reviewer writes | Parent performs (excluded from the reviewer's write scope) |
 |---|---|---|
@@ -243,11 +283,11 @@ This model is being rolled out incrementally under
 | Provider-neutral privacy/session hooks wired for Claude (`.claude/settings.json`) | landed on POSIX; live-session confirmation + native-Windows launcher pending |
 | Single mandatory Codex-review command surface (`scripts/agent-review`) | landed |
 | Provider *dimension* in the role registry (declarative) | landed (slice B0) |
-| Provider *provenance* in review records + provider-aware independence gate | planned (slice B3) |
 | First Claude reviewer adapter + write-boundary guard (canary: `thesis-code-quality-reviewer`) | landed; live subagent write-boundary smoke pending maintainer |
 | 8 evidence-producer roles have Claude adapters; skill model notes generalized | landed (slice B2) |
 | 12 reviewer roles Claude-capable via the parent-mediated protocol (3 stay Codex-only) | landed (slice B3c) |
 | Live end-to-end Claude review (parent declares the scope via `CLAUDE_REVIEW_CASE`/`ROUND` or `scripts/set-review-scope`; readiness/model at launch) | exercised once end to end on a topic-proposal case (assignment review, four rounds); whole-pipeline validation on a thesis round still pending |
+| Claude → Codex supervisor-feedback handoff | A live Codex coordinator using the normal checkout's role configuration ran the named reviewer on an isolated synthetic round. The reviewer wrote the approval, both file hashes matched, and the caller passed full closeout and rendered the PDF. Launch from a live Claude parent remains unverified because its account reached its session limit before dispatch. |
 | Provider selection + capability detection (`agent_providers.py`) + scheduling docs | landed (slice B3a) |
 | Provider provenance recorded as metadata in review records | landed (slice B3b) |
 | Provider-aware / substituted-provider independence gate (needs verified actual provider) | planned (future — currently name-only) |

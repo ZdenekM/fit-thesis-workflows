@@ -99,14 +99,16 @@ nebo jasně označit výstup jako provizorní.
 
 ```text
 Zítra mám konzultaci s panem Novákem, přikládám aktuální pracovní dokument.
-Připrav mi podklady na schůzku. Potom ti napíšu, co jsme probírali, a
-vygenerujeme zpětnou vazbu.
+Připrav mi podklady na schůzku. Po schůzce ti sem napíšu, co jsme dohodli.
+Pak připrav zpětnou vazbu jako PDF.
 ```
 
 Agent naimportuje pracovní dokument včetně komentářů a porovná ho s minulou
 verzí, zkontroluje, co z minulé dohody student udělal, a připraví stručný
 brífink pro vás (`work/meeting_briefing.md`): shrnutí, otázky na studenta,
 návrh dohody a seznam zdrojů, které mu musíte dodat (placené články).
+
+Při více konzultacích si pro každou otevřete samostatný chat. Přípravu, diktát po schůzce i kontrolu PDF dokončete v něm. Každá další schůzka téhož studenta má vlastní kolo v jeho dosavadním případu. Pokud se k rozpracované schůzce vracíte v jiném chatu, předejte mu odkaz na její brífink. Podle něj agent naváže na správné kolo, i když už připravujete další termín. Po kontrole dostanete odkaz na datovanou přílohu pro studenta. Odeslání potvrdíte zvlášť.
 
 ### Oponentské podklady
 

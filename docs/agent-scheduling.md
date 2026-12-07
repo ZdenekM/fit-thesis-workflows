@@ -56,16 +56,17 @@ provider or an independent review):
 | Run provider | Reviewer roles | Notes |
 |---|---|---|
 | `codex` (default when present) | all Codex `.codex/agents/*` | the established path |
-| `claude` | all reviewer roles (`.claude/agents/*`), read-only + own output | roles needing import/acquisition/approval use the parent-mediated protocol (docs/agent-workflow.md) |
+| `claude` | the 12 roles with a `.claude/agents/*` adapter | the parent handles shell checks and approval records for Claude reviewers |
 | `both` | generate with one, review with the other | **sequential**; one coordinator owns both launches; still ≤2 live agents total |
 
 Capability detection (`detect_available_providers`) probes the `codex`/`claude`
 CLIs on PATH. `resolve_run_provider` rejects a requested provider that is
 unavailable (and `both` unless both are present); `select_role_provider` refuses
-to run a role on a provider that has no adapter for it. All 15 reviewer roles are
-now Claude-capable via the parent-mediated protocol (the parent performs
-import/acquisition/approval; see `docs/agent-workflow.md`). The Claude reviewer
-path is POSIX-only for now; native-Windows operators use Codex.
+to run a role on a provider that has no adapter for it. If the role plan requires
+GitHub intake, literature/citation review or opponent-materials review, select
+Codex for that role. The Claude reviewer path is POSIX-only for now. Native-Windows
+operators use Codex. For a Claude parent handing a student feedback draft to Codex,
+follow the [feedback handoff](agent-workflow.md#claude-hands-a-feedback-draft-to-codex).
 
 ## Default Limit
 
