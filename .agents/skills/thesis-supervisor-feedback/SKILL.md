@@ -52,6 +52,10 @@ meeting belongs to the same round.
   below). A previous briefing's proposed agreement is only a proposal: use it when nothing
   else records the agreement, marked "proposed, not confirmed". Where delivery is
   "not recorded", list it for the operator in the briefing header.
+- Judge each request against its date as well as its content. When the agreement or the
+  sent feedback named a date, compare it with the date the evidence shows (working-document
+  modification, repository creation, commit times); a request met only after that date is
+  reported as done late with both dates and is not acknowledged as timely progress.
 - Fill the Sources table before writing about any source: full texts from the literature
   library, abstracts marked as such, and everything the operator must fetch listed in the
   briefing header, so it can arrive before the meeting.
@@ -491,7 +495,7 @@ Lead the main priority with what the student should be able to show or decide ne
 
 Include consequential issues found after the consultation, even when they become the first priority. Set their weight by the impact on the work. Introduce a new recommendation as such. Attribute a commitment or deadline to the meeting only when the supervisor's account supports it.
 
-A positive names what works and why it matters for the thesis. A sentence that only grades, with nothing the student could act on or keep doing, reads as flattery; leave it out. Explain every abbreviation or specialist term the student may not know at its first use, unless the thesis itself already uses it. This includes questionnaire and standard names the feedback recommends.
+A positive names what works and why it matters for the thesis. Something the student was asked to do by a date and did only after it is not a positive for its timing; mention the content on its merits and the delay plainly. A sentence that only grades, with nothing the student could act on or keep doing, reads as flattery; leave it out. Explain every abbreviation or specialist term the student may not know at its first use, unless the thesis itself already uses it. This includes questionnaire and standard names the feedback recommends.
 
 Leave the student's decisions to the student. Where the choice of approach, method, design, or scope is theirs, name the question, the considerations, and the sources or experiments that would inform it, and leave the choice open; do not decide between alternatives for them. When a problem sits on the border of another student's topic, put it to this student only as a question within their own work, without naming the other student or topic. Pitch explanations at this student's level: explain what they may not know, but not routine terms of their study level or how to use a platform they have already worked with; the abbreviation rule above still holds for a platform's own acronym. When a student asks how much is enough (sources, rules, pages), answer with criteria they can check themselves, such as whether they know enough to choose what to solve, design it, and show it helps, rather than with a number; size a first batch of work as a start, not a target.
 

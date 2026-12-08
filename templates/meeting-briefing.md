@@ -29,7 +29,10 @@ missing artifact). -->
 
 <!-- What was agreed at the last consultation (the previous round's Operator Clarifications)
 and the priorities of the last feedback the delivery record shows as sent, each with its
-status: done / partly / not yet / cannot tell. A previous briefing's proposal counts only
+status: done / done late / partly / not yet / cannot tell. When the request named a date
+("today or tomorrow", "by the next consultation"), compare it with the date the evidence
+shows (document modification, repository creation, commit) and give both dates for a
+task done late. A previous briefing's proposal counts only
 when nothing else records the agreement, marked "proposed, not confirmed". When reopening
 an advance briefing before the meeting, refresh the preceding meeting's agreement and
 delivery and update the questions they affect. Feedback whose delivery is "not recorded"
@@ -69,7 +72,8 @@ that are far away out. -->
 
 ## What to Acknowledge
 
-<!-- Concrete progress worth saying out loud; no general praise. -->
+<!-- Concrete progress worth saying out loud; no general praise. A request met only
+after its date is not on-time progress: it goes to the table above as done late, not here. -->
 
 ## Proposed Agreement Until the Next Consultation
 
