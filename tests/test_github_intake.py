@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from thesis_review_workflow.cli.import_github_code import (
@@ -204,6 +205,34 @@ def test_a_failed_requested_ref_leaves_no_unrecorded_checkout(tmp_path: Path, mo
     assert not any((round_dir / "work" / "code").iterdir())
     assert ctx.workspaces == []
     assert any("v-missing" in limitation for limitation in ctx.limitations)
+
+
+def test_refresh_records_intake_generator_with_unreadable_shared_manifest(tmp_path: Path, monkeypatch) -> None:
+    from thesis_review_workflow.cli import import_github_code
+
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    manifest = round_dir / "work/review_manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("invalid json", encoding="utf-8")
+    output = round_dir / "outputs/github_code_intake.md"
+    output.parent.mkdir()
+    output.write_text("previous intake", encoding="utf-8")
+    monkeypatch.setattr(import_github_code, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(import_github_code, "summarize_toolchain", lambda ctx: {"gh": "fixture"})
+    monkeypatch.setattr(
+        import_github_code, "run", lambda args, **kwargs: import_github_code.CommandResult(args, 0, "{}", "")
+    )
+
+    assert import_github_code.main(["case-a", "round-a", "--repo", "owner/project", "--refresh", "--no-checkout"]) == 0
+    assert "owner/project" in output.read_text(encoding="utf-8")
+    assert manifest.read_text(encoding="utf-8") == "invalid json"
+    sidecar = round_dir / "work/review_artifacts/github_code_intake.json"
+    assert json.loads(sidecar.read_text(encoding="utf-8")) == {
+        "schema_version": "review-artifact-registration-v1",
+        "artifact_path": "outputs/github_code_intake.md",
+        "agent": "import-github-code",
+        "provider": "deterministic-helper",
+    }
 
 
 def make_import_context(tmp_path: Path, round_dir: Path) -> ImportContext:

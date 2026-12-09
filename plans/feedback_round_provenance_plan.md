@@ -508,6 +508,23 @@ Decisions: the 2026-12-04 Slice 6 charter review and internal-round entries of t
     no equivalent. Its pointers in `plans/opponent_methodology_pipeline_plan.md` and `TODO.md` stay
     valid; this plan's Scope line already excludes its opponent items.
 
+- 2026-12-09, Slice 5 internal round (2 Sonnet subagents, correctness and approach; Codex wrote the
+  code; maintainer artifact `.ai/local/review-provenance-slice5-internal.md`) and Codex round
+  (`scripts/agent-review --profile slice-review`, gpt-6.2-astra xhigh, on d042f97..99fc46d, run in
+  parallel; `.ai/local/review-provenance-slice5-codex.json`). Fixed in one Codex write run:
+  - F1 high, a signed run id recorded as the generator passed the label-only independence check:
+    `review_approvals.py::reviewer_matches_generator` also compares the signed `run_id`.
+  - F2 high, `thesis-supervisor-feedback` still gave the incomplete command: full command there.
+  - F3/F4 medium, the import wrote the shared manifest outside the intake role's writes and could
+    fail after a `--refresh`: it writes `work/review_artifacts/github_code_intake.json`, which every
+    `init-review-manifest` replays, preserving the parent's selection.
+  - F5 medium, limitations dropped from the Claude commands: `--limitation` named and asserted.
+  - F6 medium (internal M1 too), `--human-reviewer` with a Claude sign-off refused: kept human.
+  - Internal: Codex path, intake skill retyping, matrix validators fixed. Rejected: a `--check`
+    default (adjudicated in the charter re-check; observed-only checks); forwarding import
+    limitations into the registration (they live in the intake and materiality). Residual: the
+    parent still lists every `--check`. The fixes get a narrow subagent recheck, not another Codex round.
+
 ## Final Audit
 
 Not started. Expected closeout: the Slice 1-4 verification commands, `scripts/smoke-opponent-report`,

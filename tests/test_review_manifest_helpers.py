@@ -2910,6 +2910,7 @@ def test_review_artifact_registration_sidecar_updates_manifest_without_hashing_h
 
     entry = next(item for item in manifest["artifacts"] if item["path"] == "outputs/code_quality_review.md")
     assert entry["generated_by"][0]["agent"] == "code-agent"
+    assert "provider" not in entry["generated_by"][0]
     assert entry["independent_review"]["status"] == "not_required"
     assert entry["independent_review"]["covered_by_artifact"] == "outputs/feedback_student.md"
     assert entry["independent_review"]["evidence_hash"] == entry["artifact_sha256"]
@@ -2947,6 +2948,48 @@ def test_rebuild_rejects_selection_in_registration_sidecar(tmp_path: Path, monke
     command = "scripts/register-review-artifact case-a round-a outputs/code_quality_review.md --used-findings <summary>"
     assert command in str(exc.value)
     assert not (round_dir / "work/review_manifest.json").exists()
+
+
+def test_replaying_intake_generator_keeps_parent_synthesis_selection(tmp_path: Path, monkeypatch) -> None:
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    path = "outputs/github_code_intake.md"
+    artifact = round_dir / path
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("Intake", encoding="utf-8")
+    sidecar = round_dir / "work/review_artifacts/github_code_intake.json"
+    sidecar.parent.mkdir(parents=True)
+    sidecar.write_text(
+        json.dumps(
+            {
+                "schema_version": "review-artifact-registration-v1",
+                "artifact_path": path,
+                "agent": "import-github-code",
+                "provider": "deterministic-helper",
+            }
+        ),
+        encoding="utf-8",
+    )
+    for module in (init_review_manifest, register_review_artifact):
+        monkeypatch.setattr(module, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(sys, "argv", ["init-review-manifest", "case-a", "round-a"])
+    assert init_review_manifest.main() == 0
+    target = "outputs/feedback_student.md"
+    (round_dir / target).write_text("Feedback", encoding="utf-8")
+    finding = "Used the snapshot's changed-file inventory."
+    registration = ["case-a", "round-a", path, "--feeds", target, "--used-findings", finding]
+    assert register_review_artifact.main(registration) == 0
+    assert init_review_manifest.main() == 0
+
+    manifest = json.loads((round_dir / "work/review_manifest.json").read_text(encoding="utf-8"))
+    entry = next(item for item in manifest["artifacts"] if item["path"] == path)
+    (generator,) = [item for item in entry["generated_by"] if item["agent"] != "not_recorded"]
+    assert generator["agent"] == "import-github-code"
+    assert generator["provider"] == "deterministic-helper"
+    assert entry["feeds"] == [target]
+    assert entry["review_scope"] == "covered_by_synthesis"
+    assert entry["independent_review"]["covered_by_artifact"] == target
+    assert entry["independent_review"]["used_findings"] == finding
+    assert entry["independent_review"]["evidence_hash"] == sha256_file(artifact)
 
 
 def test_feeds_only_registration_after_retired_approval_requires_reselection(

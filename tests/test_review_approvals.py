@@ -18,6 +18,7 @@ from thesis_review_workflow.review_approvals import (
     sha256_file,
     validate_required_checks,
     validate_review_approval_payload,
+    validate_review_approval_with_manifest,
 )
 from thesis_review_workflow.review_delta import review_delta_snapshot_rel
 
@@ -238,6 +239,38 @@ def test_claude_approval_refuses_different_reviewer_agent(signed_feedback: Path,
     expected = f"'other-agent' differs from sign-off agent_type '{FEEDBACK_PROFILE.claude_agent_type}'"
     assert expected in capsys.readouterr().out
     assert not (signed_feedback / FEEDBACK_PROFILE.approval_path).exists()
+
+
+def test_human_reviewer_with_claude_signoff(signed_feedback: Path, capsys) -> None:
+    args = ("--provider", "claude", "--run-id", "agent-1", "--human-reviewer", "supervisor")
+    assert approve_feedback(*args) == 0
+    approval = json.loads((signed_feedback / FEEDBACK_PROFILE.approval_path).read_text(encoding="utf-8"))
+    assert approval["reviewer_agent"] == "human:supervisor"
+    assert approval["human_reviewer"] == "supervisor"
+    assert approval["run_id"] == "agent-1"
+    assert approve_feedback(*args, "--reviewer-agent", FEEDBACK_PROFILE.claude_agent_type) == 1
+    assert "use only one of --reviewer-agent or --human-reviewer" in capsys.readouterr().out
+
+
+def test_signed_run_cannot_approve_its_generation(signed_feedback: Path, capsys) -> None:
+    args = ("--provider", "claude", "--run-id", "agent-1")
+    assert approve_feedback(*args) == 0
+    approval_path = signed_feedback / FEEDBACK_PROFILE.approval_path
+    approval = json.loads(approval_path.read_text(encoding="utf-8"))
+    manifest_path = signed_feedback / "work/review_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["artifacts"][0]["generated_by"][0]["agent"] = "agent-1"
+    write_json(manifest_path, manifest)
+
+    error = "reviewer identity matches the recorded generator"
+    errors = validate_review_approval_with_manifest(
+        approval, FEEDBACK_PROFILE.approval_path, signed_feedback, manifest=manifest
+    )
+    assert f"{FEEDBACK_PROFILE.approval_path}: {error}" in errors
+    approval_path.unlink()
+    assert approve_feedback(*args) == 1
+    assert error in capsys.readouterr().out
+    assert not approval_path.exists()
 
 
 def test_json_before_snapshot_allows_claude_approval(signed_feedback: Path) -> None:
@@ -1275,11 +1308,7 @@ def test_write_review_approval_rejects_canonical_role_override(tmp_path: Path, m
     assert result == 1
 
 
-def test_reviewer_matches_generator_stays_name_only() -> None:
-    # Provider provenance is recorded but NOT trusted to relax independence: an
-    # unverified manual provider label must not let a same-agent entity
-    # self-approve. Same agent name is a violation regardless of recorded
-    # provider; a different name is independent.
+def test_provider_cannot_override_a_matching_reviewer_name() -> None:
     from thesis_review_workflow.review_approvals import reviewer_matches_generator
 
     def manifest(generator_provider: str) -> dict:

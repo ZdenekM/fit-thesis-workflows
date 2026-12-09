@@ -173,6 +173,7 @@ AGENT_PROFILE_ROUTES: tuple[AgentProfileRoute, ...] = (
         allowed_writes=(
             "inputs/github/**",
             "work/github/**",
+            "work/review_artifacts/github_code_intake.json",
             "outputs/github_code_intake.md",
         ),
         standalone_review_profile="thesis_evidence_calibrator",
@@ -307,7 +308,7 @@ AGENT_PROFILE_ROUTES: tuple[AgentProfileRoute, ...] = (
             "outputs/vedouci_posudek_revidovany.md",
             "work/reviews/supervisor_report_review.json",
         ),
-        required_validators=("scripts/check-supervisor-report",),
+        required_validators=("scripts/check-supervisor-report-ready", "scripts/check-supervisor-report"),
     ),
     _route(
         role_source=".agents/skills/thesis-supervisor-opponent-feedback-learning/SKILL.md",

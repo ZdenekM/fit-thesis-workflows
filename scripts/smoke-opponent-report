@@ -1100,7 +1100,8 @@ approve_report() {
     --check check-opponent-report:canonical \
     --check check-opponent-report:clean \
     --check check-review-wave.opponent-report.draft \
-    --check check-report-calibration
+    --check check-report-calibration \
+    --limitation "Synthetic smoke review only."
   python3 - "$round_dir/work/reviews/opponent_report_review.json" "$agent_id" "$basis" <<'PY'
 import json
 import pathlib
@@ -1108,6 +1109,7 @@ import sys
 
 payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 assert payload["run_id"] == sys.argv[2] and payload["review_basis_path"] == sys.argv[3], payload
+assert payload["limitations"] == ["Synthetic smoke review only."], payload
 PY
 }
 

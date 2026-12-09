@@ -15,6 +15,7 @@ Goal:
 Allowed writes:
 - cases/<case-id>/rounds/<round-id>/inputs/github
 - cases/<case-id>/rounds/<round-id>/work/github
+- cases/<case-id>/rounds/<round-id>/work/review_artifacts/github_code_intake.json
 - cases/<case-id>/rounds/<round-id>/outputs/github_code_intake.md
 
 Constraints:

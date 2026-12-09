@@ -162,16 +162,14 @@ patterns and cite the internal evidence privately.
 
 ## Review Loop
 
-When `outputs/github_code_intake.md` is used as final standalone evidence, it is
-draft evidence until a different reviewer agent checks it.
+Standalone use of `outputs/github_code_intake.md` as final evidence requires an independent reviewer agent.
 A downstream synthesis review certifies only the findings it uses, not the whole
 standalone artifact.
 
-`scripts/import-github-code` registers `outputs/github_code_intake.md` as its
-own output. When synthesis uses the intake, the parent runs
-`scripts/register-review-artifact <case-id> <round-id> outputs/github_code_intake.md
---agent import-github-code --provider deterministic-helper --feeds <synthesis output>
---used-findings <findings used>`. The preset supplies the role. Run
+`scripts/import-github-code` records itself as the generator in
+`work/review_artifacts/github_code_intake.json`. The parent runs
+`scripts/init-review-manifest <case-id> [round-id]` to record the generator. Each
+rebuild replays the sidecar. When synthesis uses the intake, the parent runs `scripts/register-review-artifact <case-id> <round-id> outputs/github_code_intake.md --feeds <synthesis output> --used-findings <findings used>`. Run
 `scripts/init-review-manifest --run-checks <case-id> [round-id]` and
 `scripts/check-review-manifest --require-complete <case-id> [round-id]` before
 relying on the review record.

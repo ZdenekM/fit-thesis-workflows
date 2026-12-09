@@ -241,7 +241,8 @@ JSON
   check_final
   # Claude returns these fields; the parent runs the validators and writes the record.
   approve --run-id "$agent_id" --review-basis "$draft" \
-    --check check-supervisor-ready --check check-feedback-language --check check-feedback-output
+    --check check-supervisor-ready --check check-feedback-language --check check-feedback-output \
+    --limitation "Synthetic evidence only."
 }
 
 codex_round() {
@@ -268,6 +269,7 @@ expected = {
     "reviewed_artifact_path": final,
     "review_basis_path": draft,
     "verdict": "approved",
+    "limitations": ["Synthetic evidence only." if provider == "claude" else "Only synthetic evidence was reviewed."],
 }
 wrong = {key: record.get(key) for key, value in expected.items() if record.get(key) != value}
 assert not wrong, f"{provider}: approval record differs: {wrong}"

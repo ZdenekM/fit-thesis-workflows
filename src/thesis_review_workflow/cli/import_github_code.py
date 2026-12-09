@@ -14,9 +14,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from stat import S_IWRITE
+from tempfile import TemporaryDirectory
 from typing import Any, NoReturn
 
-from thesis_review_workflow.cli import register_review_artifact
 from thesis_review_workflow.github_intake import (
     DEPENDENCY_NAMES,
     GitHubValueError,
@@ -31,6 +31,7 @@ from thesis_review_workflow.github_intake import parse_pr_url as parse_pr_url_co
 from thesis_review_workflow.github_intake import parse_repo as parse_repo_core
 from thesis_review_workflow.github_intake import pr_slug, pr_summary_markdown, repo_slug
 from thesis_review_workflow.paths import rel_round as format_rel_round
+from thesis_review_workflow.review_manifest import GITHUB_INTAKE_REGISTRATION_REL, REGISTRATION_SIDECAR_SCHEMA
 
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 GITHUB_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
@@ -1140,6 +1141,10 @@ def write_generated_manifest(ctx: ImportContext, repos: list[str], pr_urls: list
 
 
 def preflight_all_targets(ctx: ImportContext, repos: list[str], pr_urls: list[str]) -> None:
+    if not ctx.refresh:
+        ensure_clean_target(
+            ctx.round_dir / GITHUB_INTAKE_REGISTRATION_REL, refresh=False, kind="GitHub intake registration"
+        )
     targets: list[tuple[Path, str]] = [
         (ctx.round_dir / "inputs" / "github" / "code-manifest.generated.yml", "generated GitHub manifest"),
         (ctx.round_dir / "inputs" / "github" / "import.log", "GitHub import log"),
@@ -1407,11 +1412,18 @@ def main(argv: list[str]) -> int:
     write_output(ctx, mode, toolchain, repos, pr_urls)
 
     output_rel = ctx.rel_round(ctx.round_dir / "outputs" / "github_code_intake.md")
-    registration_status = register_review_artifact.main(
-        [case_id, round_dir.name, output_rel, "--agent", "import-github-code", "--provider", "deterministic-helper"]
-    )
-    if registration_status:
-        return registration_status
+    sidecar = round_dir / GITHUB_INTAKE_REGISTRATION_REL
+    sidecar.parent.mkdir(parents=True, exist_ok=True)
+    registration = {
+        "schema_version": REGISTRATION_SIDECAR_SCHEMA,
+        "artifact_path": output_rel,
+        "agent": "import-github-code",
+        "provider": "deterministic-helper",
+    }
+    with TemporaryDirectory(dir=sidecar.parent) as staging:
+        staged = Path(staging) / sidecar.name
+        staged.write_text(json.dumps(registration, indent=2) + "\n", encoding="utf-8")
+        staged.replace(sidecar)
     print(f"GitHub code intake written: {ctx.round_rel}/{output_rel}")
     if ctx.limitations:
         print(f"Completed with {len(ctx.limitations)} limitation(s).")

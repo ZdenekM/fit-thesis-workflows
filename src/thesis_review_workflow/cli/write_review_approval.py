@@ -178,7 +178,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(
                     f"--reviewer-agent {args.reviewer_agent!r} differs from sign-off agent_type {signed_agent!r}"
                 )
-            args.reviewer_agent = signed_agent
+            if not args.human_reviewer:
+                args.reviewer_agent = signed_agent
         reviewer_agent, human_reviewer = reviewer_identity(args)
         checks_observed = sorted(dict.fromkeys(args.checks_observed))
         payload = build_review_approval_payload(

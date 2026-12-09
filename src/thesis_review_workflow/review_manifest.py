@@ -59,6 +59,7 @@ HANDOFF_DEPENDENCY_PREFIXES = (
 )
 REGISTRATION_SIDECAR_SCHEMA = "review-artifact-registration-v1"
 REGISTRATION_SIDECAR_GLOB = "work/review_artifacts/*.json"
+GITHUB_INTAKE_REGISTRATION_REL = Path("work/review_artifacts/github_code_intake.json")
 REGISTRATION_ROLE_OVERRIDES = {
     "outputs/vedouci_posudek_revidovany.md": "thesis-supervisor-report-review",
     "work/quantitative_claims.json": "thesis-quantitative-claims-review",
@@ -249,10 +250,7 @@ def generated_record(role: str, agent: str, contribution: str, notes: str, provi
         "contribution": contribution or "generation",
         "notes": notes,
     }
-    # Provider provenance is additive: recorded only when known, so legacy
-    # (Codex-era) records keep their exact shape. Independence checks treat a
-    # recorded provider that differs from the reviewer's as genuinely
-    # independent; see review_approvals.reviewer_matches_generator.
+    # Record the provider only when known. A provider label cannot establish reviewer independence.
     if provider:
         record["provider"] = provider
     return record
@@ -913,17 +911,22 @@ def apply_artifact_registration_sidecars(manifest: dict[str, Any], round_dir: Pa
             review_scope=loaded.get("review_scope") if isinstance(loaded.get("review_scope"), str) else None,
             review_status=loaded.get("review_status") if isinstance(loaded.get("review_status"), str) else None,
         )
+        if path == round_dir / GITHUB_INTAKE_REGISTRATION_REL:
+            # The importer owns only generation. Preserve the parent's review and synthesis selection on replay.
+            defaults["review_scope"] = None
+            defaults["review_status"] = ""
         register_artifact(
             manifest,
             round_dir,
             artifact_path,
             role=str(defaults["role"] or "not_recorded"),
             agent=str(loaded.get("agent") or "not_recorded"),
+            provider=str(loaded.get("provider") or ""),
             contribution=str(loaded.get("contribution") or "generation"),
             review_scope=defaults["review_scope"] if isinstance(defaults["review_scope"], str) else None,
-            review_status=str(defaults["review_status"] or "not_recorded"),
-            reviewer_role=str(loaded.get("reviewer_role") or "not_recorded"),
-            reviewer_agent=str(loaded.get("reviewer_agent") or "not_recorded"),
+            review_status=str(defaults["review_status"] or ""),
+            reviewer_role=str(loaded.get("reviewer_role") or ""),
+            reviewer_agent=str(loaded.get("reviewer_agent") or ""),
             reviewed_at=str(loaded.get("reviewed_at") or ""),
             limitation=_string_list(loaded.get("limitations")),
             feeds=feeds,

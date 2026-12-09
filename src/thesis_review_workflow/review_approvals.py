@@ -401,12 +401,10 @@ def reviewer_matches_generator(
     *,
     reviewed_artifact_path: str,
     reviewer_agent: str,
+    signed_run_id: str = "",
 ) -> bool:
-    # Independence is judged strictly by agent-name equality. Recorded provider
-    # provenance is NOT trusted to relax this yet: a manual `--provider` label is
-    # unverified, so a same-provider entity could otherwise self-approve by
-    # claiming a different provider. A verified actual-provider gate (requested
-    # vs actual, adapter/run identity) is deferred to B3c.
+    # A generator can be recorded by agent name or by the ID of the signed run.
+    # A manually supplied provider label cannot override an identity match.
     if not manifest:
         return False
     artifacts = manifest.get("artifacts")
@@ -430,7 +428,7 @@ def reviewer_matches_generator(
             if (
                 generator_agent
                 and generator_agent not in {"manual", "not_recorded"}
-                and generator_agent == reviewer_agent
+                and generator_agent in (reviewer_agent, signed_run_id)
             ):
                 return True
     return False
@@ -471,6 +469,7 @@ def build_review_approval_payload(
         manifest,
         reviewed_artifact_path=reviewed_artifact_path,
         reviewer_agent=reviewer_agent,
+        signed_run_id=run_id if signed_hashes is not None else "",
     ):
         raise ValueError("reviewer identity matches the recorded generator for this final artifact")
     for label, rel_path in (
@@ -741,10 +740,13 @@ def validate_review_approval_with_manifest(
     elif output_spec(Path(reviewed_path).name) is not None:
         errors.append(f"{rel_path}: no canonical approval profile for known artifact {reviewed_path}")
     reviewer_agent = str(payload.get("reviewer_agent", "")).strip()
+    provider = str(payload.get("reviewer_provider", "")).strip().lower()
+    signed_run_id = payload.get("run_id", "") if profile and profile.claude_agent_type and provider == "claude" else ""
     if reviewer_agent and reviewer_matches_generator(
         manifest,
         reviewed_artifact_path=reviewed_path,
         reviewer_agent=reviewer_agent,
+        signed_run_id=signed_run_id,
     ):
         errors.append(f"{rel_path}: reviewer identity matches the recorded generator")
     return errors

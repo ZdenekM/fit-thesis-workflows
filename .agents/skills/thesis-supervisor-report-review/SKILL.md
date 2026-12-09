@@ -88,7 +88,8 @@ Write the reviewed report to `outputs/vedouci_posudek_revidovany.md`. After
 review, write or update `work/reviews/supervisor_report_review.json` through
 `scripts/write-review-approval --profile supervisor-report --provider <codex|claude>`
 (the writer refuses this profile without a provider, unless `--human-reviewer`
-names a person). The approval must
+names a person). A Codex reviewer passes `--reviewer-agent <its agent name>` and the same `--check` arguments shown in the Claude command below.
+The approval must
 bind the reviewed output and `work/vedouci_posudek_draft.md` by hash and record
 reviewer role, checks, limitations, and timestamp.
 
@@ -102,7 +103,8 @@ and the limitations in its final message. The parent runs
 the record with `scripts/write-review-approval --profile supervisor-report
 --provider claude --run-id <the reviewer's agent id> --review-basis <the basis it
 names> --check check-supervisor-report-ready --check check-supervisor-report
-<case-id> [round-id]` from that handback. The
+[--limitation <each limitation the reviewer returned>] <case-id> [round-id]`
+from that handback. Pass `--limitation` once for each returned limitation. The writer takes the reviewer agent from the verified sign-off. The
 handback froze the reviewed output and the draft
 (`work/reviews/signoffs/<agent id>.json`), and the writer refuses when either
 changed since, so leave the reviewed output exactly as you approve it before

@@ -300,19 +300,52 @@ expect_success \
   --expected-scope "smoke contribution" \
   --no-checkout
 round_dir="$repo_root/cases/$case_id/rounds/round-a"
-python3 - "$round_dir/work/review_manifest.json" <<'PYTEST'
+expect_path_absent "import leaves shared manifest to parent" "$round_dir/work/review_manifest.json"
+python3 - "$round_dir/work/review_artifacts/github_code_intake.json" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+sidecar = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+assert sidecar["schema_version"] == "review-artifact-registration-v1", sidecar
+assert sidecar["artifact_path"] == "outputs/github_code_intake.md", sidecar
+assert sidecar["agent"] == "import-github-code", sidecar
+assert sidecar["provider"] == "deterministic-helper", sidecar
+assert not sidecar.get("feeds") and "used_findings" not in sidecar, sidecar
+PYTEST
+
+assert_intake_registration() {
+  python3 - "$round_dir/work/review_manifest.json" "$1" "$2" <<'PYTEST'
 import json
 import sys
 from pathlib import Path
 
 manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 artifact = next(item for item in manifest["artifacts"] if item["path"] == "outputs/github_code_intake.md")
-generator, = artifact["generated_by"]
+generator, = (entry for entry in artifact["generated_by"] if entry["agent"] != "not_recorded")
 assert generator["role"] == "thesis-github-code-intake", generator
 assert generator["agent"] == "import-github-code", generator
 assert generator["provider"] == "deterministic-helper", generator
-assert not artifact["feeds"] and not artifact["independent_review"]["used_findings"], artifact
+target, selection = sys.argv[2:]
+assert artifact["feeds"] == ([target] if target else []), artifact
+review = artifact["independent_review"]
+assert review["used_findings"] == selection, review
+if target:
+    assert review["covered_by_artifact"] == target, review
+    assert review["evidence_hash"] == artifact["artifact_sha256"], review
 PYTEST
+}
+
+expect_success "initialize manifest from sidecar" "$repo_root/scripts/init-review-manifest" "$case_id" round-a
+assert_intake_registration "" ""
+synthesis=outputs/feedback_student.md
+selection="The PR changes src/feature.py and its tests."
+printf '%s\n' "$selection" >"$round_dir/$synthesis"
+expect_success "register parent selection" "$repo_root/scripts/register-review-artifact" \
+  "$case_id" round-a outputs/github_code_intake.md --feeds "$synthesis" --used-findings "$selection"
+assert_intake_registration "$synthesis" "$selection"
+expect_success "replay sidecar after selection" "$repo_root/scripts/init-review-manifest" "$case_id" round-a
+assert_intake_registration "$synthesis" "$selection"
 expect_file_contains "PR mode output" "$round_dir/outputs/github_code_intake.md" "upstream_pr_contribution"
 expect_file_contains "PR metadata saved" "$round_dir/inputs/github/prs/owner__project__pr-123/pr.meta.json" "Smoke PR"
 expect_file_contains "comments converted" "$round_dir/inputs/github/prs/owner__project__pr-123/pr.review-comments.md" "Check edge cases"

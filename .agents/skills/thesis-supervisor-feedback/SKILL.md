@@ -161,7 +161,7 @@ meeting belongs to the same round.
     fails if the file changes afterwards. A sidecar
     `work/review_artifacts/<name>.json` (`schema_version:
     review-artifact-registration-v1`, `artifact_path`, and metadata fields:
-    `agent`, `feeds`, `input_refs`, `evidence_refs`, `handoff_refs`,
+    `agent`, `provider`, `feeds`, `input_refs`, `evidence_refs`, `handoff_refs`,
     `check_refs`, `limitations`, `notes`) carries metadata only: a sidecar with
     `used_findings` fails the rebuild, because every `init-review-manifest` run,
     including the ones `review-round-closeout` makes, re-applies it. The
@@ -176,16 +176,14 @@ meeting belongs to the same round.
     records those passed checks for the current final. Then the approval: with
     a Claude reviewer, write
     `work/reviews/supervisor_feedback_review.json` yourself from its handback
-    with `scripts/write-review-approval --profile supervisor-feedback
-    --provider claude --run-id <the reviewer's agent id> --review-basis <the basis
-    it names>`: the reviewer cannot
-    (`thesis-supervisor-feedback-review` step 28). Its handback froze the final
+    with `scripts/write-review-approval --profile supervisor-feedback --provider claude --run-id <the reviewer's agent id> --review-basis <the basis it names> --check check-supervisor-ready --check check-feedback-language --check check-feedback-output [--limitation <each limitation the reviewer returned>] <case-id> [round-id]`
+    (`thesis-supervisor-feedback-review` step 28). Pass `--limitation` once for each returned limitation. The writer takes the reviewer agent from the verified sign-off. The reviewer's handback froze the final
     and draft in `work/reviews/signoffs/<agent id>.json`, and the writer
     refuses when either changed since, so a fix after the handback needs a
     fresh review: when a validator fails on the reviewer's final, send the
     validator output to the same reviewer with SendMessage (same agent id);
     its next handback replaces the sign-off. A Codex reviewer passes
-    `--provider codex`; the writer refuses this profile without a provider. Record generator/reviewer roles and artifact-specific
+    `--provider codex --reviewer-agent <its agent name>` and the same `--check` arguments. The writer requires a provider for agent reviews. Record generator/reviewer roles and artifact-specific
     limitations through the registrations above; an accepted materiality
     limitation with no artifact to register (for example unavailable GitHub
     intake, step 14) goes under `workflow_limitations` in
