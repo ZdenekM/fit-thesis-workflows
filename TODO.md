@@ -65,6 +65,10 @@
 - [ ] Decide `covered_by_synthesis` promotion once, after sidecar replay.
    - `init-review-manifest` decides the promotion before it replays sidecars, so a producer-only sidecar can undo it; a declared non-use of internal evidence has no persisted field and could let a required role's evidence or a standalone-review file escape coverage.
    - Found by review, not observed in real rounds (none of the three measured 2026-12-08 rounds hit it); it was the Slice 7 stub of `plans/archive/feedback_round_provenance_plan.md`, dropped from that plan on 2026-12-09 (its `## Decision Log`). Needs its own design of declared non-use against required-role coverage.
+- [ ] Consider starting a consultation's evidence roles during the meeting (operator decision pending).
+   - Measured on the three 2026-12-08 consultation rounds: from the dictation to sendable feedback took 25-30 minutes, and the text and code roles, which read only the thesis import and repository commit the briefing pinned, started only after the dictation (`.agents/skills/thesis-supervisor-feedback/SKILL.md` step 13), finishing 10-15 minutes later.
+   - Started right after the briefing they would finish while the meeting runs (estimate: 10-15 minutes less waiting). Cost: a wasted run when the meeting changes the round's scope or no feedback follows, and step 13's rule that the operator's dictation comes before any role agent would need an exception for roles that do not read it.
+   - Decide with the operator first; if accepted, the role plan's waves already separate the evidence roles from calibration, synthesis and review.
 
 ## P1 - Evidence Coverage
 

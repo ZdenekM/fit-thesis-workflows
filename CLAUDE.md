@@ -46,6 +46,15 @@ templates, or focused docs.
   roles, do not grant them the `Agent` tool, and keep at most **two** spawned
   workflow agents live at a time in total (excluding the parent session) — the
   same global limit as the Codex path in `docs/agent-scheduling.md`.
+- **Budget pressure never lowers a thesis role's model.** A personal Claude
+  setup may default review subagents to a cheaper model when the Claude budget
+  is tight; that default is for maintainer work and does not apply to the
+  thesis role agents in `.claude/agents/thesis-*.md`, which keep their
+  declared model (`AGENTS.md`: strongest model for semantic thesis-review
+  roles). Do not pass `model` when spawning them. When the budget cannot
+  carry a round's role wave, say so and offer to wait for the reset or to hand
+  the review to Codex (`docs/agent-workflow.md`); a role run on a weaker model
+  anyway is a typed limitation, never silent coverage.
 - **Privacy rules are provider-neutral.** The requirement to keep private
   `cases/` contents and personal reviewer profiles out of tracked paths applies
   under Claude exactly as under Codex. The Codex privacy/session hooks are wired

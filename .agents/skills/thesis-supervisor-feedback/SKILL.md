@@ -12,6 +12,19 @@ not run or click extensionless `scripts/<tool>` files.
 
 Use this skill when preparing feedback that the supervisor can send to a student with minimal editing.
 
+## Reading Map
+
+Everything read stays in the chat's context and is paid for again on every later turn, so read
+only what the current step needs, each section once, and find a step with `rg -n` instead of
+rereading the file:
+
+- consultation preparation: `## Inputs`, `## Consultation Preparation`,
+  `templates/meeting-briefing.md`, and the effective profile;
+- feedback: `## Process`, `## Phase Calibration`, `## Priority And Wording Rules`,
+  `## Early-Phase Output Shape` for an early round, the `## Output` template in the feedback
+  language only, and `## Final Self-Check`;
+- any other section when a step points to it.
+
 ## Inputs
 
 Work from the active case round:
@@ -39,7 +52,7 @@ meeting, before any feedback), write `work/meeting_briefing.md` from
 `templates/meeting-briefing.md` in the consultation round; the feedback written after the
 meeting belongs to the same round.
 
-- Use one chat and one supervisor-feedback round per consultation. Resolve the student and meeting first. Resume a round already identified for this meeting by the operator, its briefing or its intake notes. For a new meeting start a round with `scripts/import-round --kind supervisor_feedback <case-id> <label>` unless one was already set up for that meeting. A missing final Markdown does not establish that an existing round belongs to today's meeting. If a request to resume fits two meetings, ask which one before writing.
+- Use one supervisor-feedback round per consultation. Resolve the student and meeting first. Resume a round already identified for this meeting by the operator, its briefing or its intake notes. For a new meeting start a round with `scripts/import-round --kind supervisor_feedback <case-id> <label>` unless one was already set up for that meeting. A missing final Markdown does not establish that an existing round belongs to today's meeting. If a request to resume fits two meetings, ask which one before writing.
 - Keep the resolved case and round IDs from preparation through dictation, review, closeout, PDF rendering and delivery recording. Pass them explicitly to round-aware helpers and reviewers. In a fresh chat, the path to the consultation's briefing identifies both. An advance of `current-round.txt` in another chat must not redirect this work.
 - Bring in what the student has: the working document through `scripts/import-working-doc`
   (fetched through a Drive connector when one is available, after checking whether it
@@ -67,6 +80,14 @@ meeting belongs to the same round.
   roles, and any helper that reads thesis text uses the strongest available model.
 - Answer in chat with the TL;DR, the questions for the student, and what you need from the
   operator; give the path to the full briefing.
+- Offer a fresh chat for the feedback. Preparation reads the thesis, code and history into
+  this chat, and the feedback after the meeting, which takes most of a round's turns, would
+  carry all of it on every turn. Before each answer, write down what the operator settled in
+  this chat (an identity confirmation in `case.md`, answers in `notes/round-notes.md`, an
+  analysis they asked for as a `work/` note named in the briefing), so that nothing lives only
+  in the chat. End the answer with a one-line opener in the operator's language that they can
+  paste into a new chat after the meeting, naming the briefing path and leaving room for the
+  dictation. Continuing in this chat stays valid; the operator decides.
 - After the meeting, record what the operator says was agreed in this round's `notes/round-notes.md` under `## Operator Clarifications`. When preparation overlapped another meeting, check the preceding meeting's actual agreement and delivery as of this consultation before judging progress. Continue with the feedback process below. Use the briefing's after-the-meeting list for unresolved questions and verify any briefing judgments or source claims used in feedback. When the request or the effective profile calls for a PDF, finish with the dated approved attachment in step 24. If Quarto is missing or rendering fails, report the reason and keep the requested PDF pending. Record an explicit decision to withhold delivery with `scripts/mark-sent <case-id> <round-id> --withheld "<reason>"`.
 
 ## Process
@@ -142,6 +163,11 @@ meeting belongs to the same round.
     (`work/supervisor_packets/text_assignment_findings.md` and
     `work/supervisor_packets/evidence_calibration_findings.md`); do not create
     parent-authored filler files for those roles.
+    Run the roles in the waves the role plan names. The evidence-calibration
+    role (wave `calibration`) calibrates the evidence roles' outputs, so it
+    runs after them and before the synthesis draft; it reviews neither the
+    draft nor the final. Run after the approval, any correction it asks for
+    reopens the approval and costs a second independent review.
 15. When quantitative, evaluation, experiment, metric, performance, or result claims matter to the current feedback, an authorized quantitative-claims reviewer agent or human must first write `work/quantitative_claims.json` with evidence anchors, units, scale/sample context, baseline/comparator status, practical magnitude, overclaim risk, reproducibility refs, and limitations. Then run `scripts/check-evaluation-claims <case-id> [round-id]` to validate that structured artifact before synthesis. Do not use deterministic text matching to decide whether such claims exist or what they mean. Text, code, and figure/media agents that discover material prose-only quantitative claims must route them to this skill rather than expanding deterministic raw-text scans.
 16. If thesis figures, tables, screenshots, result images, diagrams, or visual changes between rounds are material to the current feedback, run `thesis-figure-media-review`. Keep reusable evidence in `work/figure_media/visual_inventory.jsonl` and `outputs/figure_media_review.md`; in `outputs/feedback_student.md`, include only selected, phase-appropriate action items. Do not make visual-content claims from text extraction alone.
 17. If code is present, perform both `thesis-code-consistency` and `thesis-code-quality-review`. When code comes from GitHub repo/PR evidence, use `thesis-github-code-intake` first and scope downstream review to the imported checkout or PR contribution map. Keep detailed evidence in `outputs/code_consistency.md` and `outputs/code_quality_review.md`; in `outputs/feedback_student.md`, include only student-actionable summaries and important limitations.
@@ -150,7 +176,11 @@ meeting belongs to the same round.
 20. If an imported Theses.cz similarity report is present, run `thesis-theses-similarity-review` before synthesis or record a typed limitation. Keep no-concern or resolved findings silent in student-facing feedback; surface only material unresolved concerns or concrete student actions.
 21. Prioritize issues by impact on current phase. Do not list every possible improvement.
 22. In DEEP mode, perform a critical second pass before treating the output as final. When a first draft was produced by another agent or model, write it to `work/feedback_student_draft.md` and have a different reviewer agent run `thesis-supervisor-feedback-review` before `outputs/feedback_student.md` is treated as sendable. For a Claude parent handing the draft to Codex, follow [Claude hands a feedback draft to Codex](../../../docs/agent-workflow.md#claude-hands-a-feedback-draft-to-codex).
-23. After each role output is written, use `scripts/register-review-artifact`
+23. Run consecutive deterministic helpers that need no decision in between in one shell call,
+    chained so the first failure stops it (for example the registrations of a finished wave
+    and the `init-review-manifest` after them), and read only what failed: each separate call
+    is a turn over the whole chat context.
+    After each role output is written, use `scripts/register-review-artifact`
     or its sidecar path so `work/review_manifest.json` records generator role,
     source hashes, checks, limitations, and synthesis use as the output is
     created. Register the synthesis draft `work/feedback_student_draft.md`
