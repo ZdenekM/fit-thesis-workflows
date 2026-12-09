@@ -108,7 +108,7 @@ verzí, zkontroluje, co z minulé dohody student udělal, a připraví stručný
 brífink pro vás (`work/meeting_briefing.md`): shrnutí, otázky na studenta,
 návrh dohody a seznam zdrojů, které mu musíte dodat (placené články).
 
-Při více konzultacích si pro každou otevřete samostatný chat. Každá další schůzka téhož studenta má vlastní kolo v jeho dosavadním případu. Diktát po schůzce doporučujeme poslat do nového chatu: příprava načte do chatu text práce, kód i historii a zpětná vazba po schůzce by je zbytečně nesla v každém dalším kroku. Agent vám proto na konci přípravy dá jednořádkový úvod s odkazem na brífink, za který po schůzce připíšete diktát; pokračovat ve stejném chatu jde také. Pokud se k rozpracované schůzce vracíte v jiném chatu, předejte mu odkaz na její brífink. Podle něj agent naváže na správné kolo, i když už připravujete další termín. Po kontrole dostanete odkaz na datovanou přílohu pro studenta. Odeslání potvrdíte zvlášť.
+Přípravu každé konzultace otevřete v samostatném chatu. Každá další schůzka téhož studenta má vlastní kolo v jeho dosavadním případu. Diktát po schůzce můžete poslat do nového chatu a doporučujeme to: příprava načte do chatu text práce, kód i historii a zpětná vazba po schůzce by je zbytečně nesla v každém dalším kroku. Agent vám proto na konci přípravy nabídne jednořádkový úvod s odkazem na brífink, za který po schůzce připíšete diktát; pokračovat ve stejném chatu jde také. Pokud se k rozpracované schůzce vracíte v jiném chatu, předejte mu odkaz na její brífink. Podle něj agent naváže na správné kolo, i když už připravujete další termín. Po kontrole dostanete odkaz na datovanou přílohu pro studenta. Odeslání potvrdíte zvlášť.
 
 ### Oponentské podklady
 

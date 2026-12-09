@@ -20,10 +20,10 @@ rereading the file:
 
 - consultation preparation: `## Inputs`, `## Consultation Preparation`,
   `templates/meeting-briefing.md`, and the effective profile;
-- feedback: `## Process`, `## Phase Calibration`, `## Priority And Wording Rules`,
-  `## Early-Phase Output Shape` for an early round, the `## Output` template in the feedback
-  language only, and `## Final Self-Check`;
-- any other section when a step points to it.
+- feedback: the after-the-meeting bullet of `## Consultation Preparation` when the round
+  follows a consultation, then everything from `## Process` to the end, reading the `## Output`
+  template in the feedback language only and `## Early-Phase Output Shape` only for an early
+  round.
 
 ## Inputs
 
@@ -82,12 +82,14 @@ meeting belongs to the same round.
   operator; give the path to the full briefing.
 - Offer a fresh chat for the feedback. Preparation reads the thesis, code and history into
   this chat, and the feedback after the meeting, which takes most of a round's turns, would
-  carry all of it on every turn. Before each answer, write down what the operator settled in
-  this chat (an identity confirmation in `case.md`, answers in `notes/round-notes.md`, an
-  analysis they asked for as a `work/` note named in the briefing), so that nothing lives only
-  in the chat. End the answer with a one-line opener in the operator's language that they can
-  paste into a new chat after the meeting, naming the briefing path and leaving room for the
-  dictation. Continuing in this chat stays valid; the operator decides.
+  carry all of it on every turn. Before you end an answer with the offer, make sure
+  `work/meeting_briefing.md` is final (it names the import and commit read) and that every
+  decision the operator made in this chat is on disk: an identity confirmation in `case.md`,
+  answers and questions they left open in `notes/round-notes.md`, a delivery or PDF decision
+  through `scripts/mark-sent` or the round notes, an analysis they asked for as a `work/` note
+  named in the briefing. Then end with a one-line opener in the operator's language that they
+  can paste into a new chat after the meeting, naming the briefing path and leaving room for
+  the dictation. Continuing in this chat stays valid; the operator decides.
 - After the meeting, record what the operator says was agreed in this round's `notes/round-notes.md` under `## Operator Clarifications`. When preparation overlapped another meeting, check the preceding meeting's actual agreement and delivery as of this consultation before judging progress. Continue with the feedback process below. Use the briefing's after-the-meeting list for unresolved questions and verify any briefing judgments or source claims used in feedback. When the request or the effective profile calls for a PDF, finish with the dated approved attachment in step 24. If Quarto is missing or rendering fails, report the reason and keep the requested PDF pending. Record an explicit decision to withhold delivery with `scripts/mark-sent <case-id> <round-id> --withheld "<reason>"`.
 
 ## Process
@@ -166,8 +168,8 @@ meeting belongs to the same round.
     Run the roles in the waves the role plan names. The evidence-calibration
     role (wave `calibration`) calibrates the evidence roles' outputs, so it
     runs after them and before the synthesis draft; it reviews neither the
-    draft nor the final. Run after the approval, any correction it asks for
-    reopens the approval and costs a second independent review.
+    draft nor the final. If it runs only after the approval, any correction it
+    asks for reopens the approval and costs a second independent review.
 15. When quantitative, evaluation, experiment, metric, performance, or result claims matter to the current feedback, an authorized quantitative-claims reviewer agent or human must first write `work/quantitative_claims.json` with evidence anchors, units, scale/sample context, baseline/comparator status, practical magnitude, overclaim risk, reproducibility refs, and limitations. Then run `scripts/check-evaluation-claims <case-id> [round-id]` to validate that structured artifact before synthesis. Do not use deterministic text matching to decide whether such claims exist or what they mean. Text, code, and figure/media agents that discover material prose-only quantitative claims must route them to this skill rather than expanding deterministic raw-text scans.
 16. If thesis figures, tables, screenshots, result images, diagrams, or visual changes between rounds are material to the current feedback, run `thesis-figure-media-review`. Keep reusable evidence in `work/figure_media/visual_inventory.jsonl` and `outputs/figure_media_review.md`; in `outputs/feedback_student.md`, include only selected, phase-appropriate action items. Do not make visual-content claims from text extraction alone.
 17. If code is present, perform both `thesis-code-consistency` and `thesis-code-quality-review`. When code comes from GitHub repo/PR evidence, use `thesis-github-code-intake` first and scope downstream review to the imported checkout or PR contribution map. Keep detailed evidence in `outputs/code_consistency.md` and `outputs/code_quality_review.md`; in `outputs/feedback_student.md`, include only student-actionable summaries and important limitations.
@@ -177,9 +179,12 @@ meeting belongs to the same round.
 21. Prioritize issues by impact on current phase. Do not list every possible improvement.
 22. In DEEP mode, perform a critical second pass before treating the output as final. When a first draft was produced by another agent or model, write it to `work/feedback_student_draft.md` and have a different reviewer agent run `thesis-supervisor-feedback-review` before `outputs/feedback_student.md` is treated as sendable. For a Claude parent handing the draft to Codex, follow [Claude hands a feedback draft to Codex](../../../docs/agent-workflow.md#claude-hands-a-feedback-draft-to-codex).
 23. Run consecutive deterministic helpers that need no decision in between in one shell call,
-    chained so the first failure stops it (for example the registrations of a finished wave
-    and the `init-review-manifest` after them), and read only what failed: each separate call
-    is a turn over the whole chat context.
+    chained with `&&` so the first failure stops it (on Windows PowerShell 5.1, which has no
+    `&&`, use separate calls), and read only what failed: each separate call is a turn over
+    the whole chat context. For example, chain the registrations of a finished evidence wave
+    whose `--used-findings` summaries are already decided. Never chain a call that waits for
+    a reviewer's handback or an operator decision, nor `scripts/set-review-scope`,
+    `scripts/write-review-approval` or `scripts/review-round-closeout`.
     After each role output is written, use `scripts/register-review-artifact`
     or its sidecar path so `work/review_manifest.json` records generator role,
     source hashes, checks, limitations, and synthesis use as the output is
