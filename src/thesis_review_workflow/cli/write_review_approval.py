@@ -171,11 +171,16 @@ def main(argv: list[str] | None = None) -> int:
         approval_path, workflow_profile, reviewed_artifact, review_basis, reviewer_role, required_checks = (
             profile_from_args(args, round_dir)
         )
-        reviewer_agent, human_reviewer = reviewer_identity(args)
-        checks_observed = sorted(dict.fromkeys(args.checks_observed))
         signed_hashes = None
         if provider == "claude" and profile and profile.claude_agent_type:
-            signed_hashes = require_reviewer_signoff(round_dir, profile, args.run_id, review_basis)
+            signed_agent, signed_hashes = require_reviewer_signoff(round_dir, profile, args.run_id, review_basis)
+            if args.reviewer_agent and args.reviewer_agent != signed_agent:
+                raise ValueError(
+                    f"--reviewer-agent {args.reviewer_agent!r} differs from sign-off agent_type {signed_agent!r}"
+                )
+            args.reviewer_agent = signed_agent
+        reviewer_agent, human_reviewer = reviewer_identity(args)
+        checks_observed = sorted(dict.fromkeys(args.checks_observed))
         payload = build_review_approval_payload(
             round_dir,
             case_id=args.case_id,

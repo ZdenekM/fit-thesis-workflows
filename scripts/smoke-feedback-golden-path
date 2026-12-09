@@ -198,7 +198,7 @@ check_final() {
 
 approve() {
   local command=(scripts/write-review-approval "$case_id" "$round_id" --profile supervisor-feedback
-    --provider "$provider" --reviewer-agent "$provider-reviewer" "$@")
+    --provider "$provider" "$@")
   # Step 23/28 order: the final's checks are recorded in the manifest first,
   # because the approval writer refuses without passed helper-check records.
   # Pin that refusal, so the skills' reason for the order stays true.
@@ -240,16 +240,15 @@ claude_round() {
 JSON
   check_final
   # Claude returns these fields; the parent runs the validators and writes the record.
-  approve --run-id "$agent_id" --verdict approved --blocking-findings-count 0 --review-basis "$draft" \
-    --check check-supervisor-ready --check check-feedback-language --check check-feedback-output \
-    --limitation "Only synthetic evidence was reviewed."
+  approve --run-id "$agent_id" --review-basis "$draft" \
+    --check check-supervisor-ready --check check-feedback-language --check check-feedback-output
 }
 
 codex_round() {
   review_draft
   check_final
   # The Codex reviewer runs the approval writer itself.
-  approve --verdict approved --blocking-findings-count 0 --review-basis "$draft" \
+  approve --reviewer-agent "$provider-reviewer" --verdict approved --blocking-findings-count 0 --review-basis "$draft" \
     --check check-supervisor-ready --check check-feedback-language --check check-feedback-output \
     --limitation "Only synthetic evidence was reviewed."
 }
@@ -264,7 +263,7 @@ path, provider, final, draft = sys.argv[1:]
 with open(path, encoding="utf-8") as handle:
     record = json.load(handle)
 expected = {
-    "reviewer_agent": f"{provider}-reviewer",
+    "reviewer_agent": "thesis-supervisor-feedback-reviewer" if provider == "claude" else "codex-reviewer",
     "reviewer_provider": provider,
     "reviewed_artifact_path": final,
     "review_basis_path": draft,

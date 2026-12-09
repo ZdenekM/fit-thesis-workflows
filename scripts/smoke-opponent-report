@@ -1096,14 +1096,11 @@ approve_report() {
   expect_success "write opponent report review approval for $basis" \
     "$repo_root/scripts/write-review-approval" "$case_id" round-a \
     --profile opponent-report-review --provider claude --run-id "$agent_id" \
-    --review-basis "$basis" --reviewer-agent smoke-report-reviewer \
-    --timestamp 2026-05-18T12:05:00Z \
+    --review-basis "$basis" \
     --check check-opponent-report:canonical \
     --check check-opponent-report:clean \
-    --check check-report-calibration \
     --check check-review-wave.opponent-report.draft \
-    --limitation "Synthetic smoke review only." \
-    --notes "Synthetic independent report-review approval."
+    --check check-report-calibration
   python3 - "$round_dir/work/reviews/opponent_report_review.json" "$agent_id" "$basis" <<'PY'
 import json
 import pathlib

@@ -97,11 +97,12 @@ Under Claude the reviewer writes only `outputs/vedouci_posudek_revidovany.md`
 write guard refuses the approval record, so it returns the verdict, the
 blocking-findings count, the review basis, the checks it read or could not run,
 and the limitations in its final message. The parent runs
-`scripts/check-supervisor-report` and
+`scripts/check-supervisor-report-ready`, `scripts/check-supervisor-report`, and
 `scripts/init-review-manifest --run-checks <case-id> [round-id]`, then writes
 the record with `scripts/write-review-approval --profile supervisor-report
 --provider claude --run-id <the reviewer's agent id> --review-basis <the basis it
-names>` from that handback. The
+names> --check check-supervisor-report-ready --check check-supervisor-report
+<case-id> [round-id]` from that handback. The
 handback froze the reviewed output and the draft
 (`work/reviews/signoffs/<agent id>.json`), and the writer refuses when either
 changed since, so leave the reviewed output exactly as you approve it before

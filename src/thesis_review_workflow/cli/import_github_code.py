@@ -16,6 +16,7 @@ from pathlib import Path
 from stat import S_IWRITE
 from typing import Any, NoReturn
 
+from thesis_review_workflow.cli import register_review_artifact
 from thesis_review_workflow.github_intake import (
     DEPENDENCY_NAMES,
     GitHubValueError,
@@ -1406,6 +1407,11 @@ def main(argv: list[str]) -> int:
     write_output(ctx, mode, toolchain, repos, pr_urls)
 
     output_rel = ctx.rel_round(ctx.round_dir / "outputs" / "github_code_intake.md")
+    registration_status = register_review_artifact.main(
+        [case_id, round_dir.name, output_rel, "--agent", "import-github-code", "--provider", "deterministic-helper"]
+    )
+    if registration_status:
+        return registration_status
     print(f"GitHub code intake written: {ctx.round_rel}/{output_rel}")
     if ctx.limitations:
         print(f"Completed with {len(ctx.limitations)} limitation(s).")

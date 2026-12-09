@@ -100,12 +100,11 @@ def feedback_round(tmp_path: Path, monkeypatch) -> Path:
     return round_dir
 
 
-def approve_feedback(*args: str, reviewer: tuple[str, str] = ("--reviewer-agent", "review-agent")) -> int:
+def approve_feedback(*args: str) -> int:
     return write_review_approval.main(
         [
             "--profile",
             "supervisor-feedback",
-            *reviewer,
             "--check",
             "check-supervisor-ready",
             "--check",
@@ -126,7 +125,7 @@ def test_write_review_approval_creates_hash_bound_supervisor_record(feedback_rou
     round_dir = feedback_round
     output = round_dir / "outputs/feedback_student.md"
     draft = round_dir / "work/feedback_student_draft.md"
-    assert approve_feedback("--provider", provider) == 0
+    assert approve_feedback("--provider", provider, "--reviewer-agent", "review-agent") == 0
     payload = json.loads((round_dir / "work" / "reviews" / "supervisor_feedback_review.json").read_text())
     assert payload["schema_version"] == REVIEW_APPROVAL_SCHEMA
     assert payload["reviewed_artifact_sha256"] == sha256_file(output)
@@ -162,7 +161,7 @@ def test_missing_provider_refuses_and_preserves_prior_approval(tmp_path: Path, m
 
 
 def test_human_reviewer_can_approve_without_provider(feedback_round: Path) -> None:
-    assert approve_feedback(reviewer=("--human-reviewer", "supervisor")) == 0
+    assert approve_feedback("--human-reviewer", "supervisor") == 0
     approval = json.loads((feedback_round / FEEDBACK_PROFILE.approval_path).read_text(encoding="utf-8"))
     assert approval["human_reviewer"] == "supervisor"
 
@@ -227,9 +226,18 @@ def test_claude_approval_uses_the_matching_signoff(signed_feedback: Path) -> Non
         )
     assert approve_feedback("--provider", "claude", "--run-id", "agent-1") == 0
     approval = json.loads((signed_feedback / FEEDBACK_PROFILE.approval_path).read_text(encoding="utf-8"))
+    assert approval["reviewer_agent"] == FEEDBACK_PROFILE.claude_agent_type
     assert approval["run_id"] == "agent-1"
     final = signed_feedback / FEEDBACK_PROFILE.reviewed_artifact_path
     assert approval["reviewed_artifact_sha256"] == sha256_file(final)
+
+
+def test_claude_approval_refuses_different_reviewer_agent(signed_feedback: Path, capsys) -> None:
+    result = approve_feedback("--provider", "claude", "--run-id", "agent-1", "--reviewer-agent", "other-agent")
+    assert result == 1
+    expected = f"'other-agent' differs from sign-off agent_type '{FEEDBACK_PROFILE.claude_agent_type}'"
+    assert expected in capsys.readouterr().out
+    assert not (signed_feedback / FEEDBACK_PROFILE.approval_path).exists()
 
 
 def test_json_before_snapshot_allows_claude_approval(signed_feedback: Path) -> None:
@@ -239,15 +247,15 @@ def test_json_before_snapshot_allows_claude_approval(signed_feedback: Path) -> N
 
 
 def test_approval_cannot_rebind_an_edit_during_payload_construction(signed_feedback: Path, monkeypatch) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     approval = signed_feedback / FEEDBACK_PROFILE.approval_path
     prior = approval.read_bytes()
     check = write_review_approval.require_reviewer_signoff
 
     def edit_after_check(round_dir, profile, run_id, basis):
-        hashes = check(round_dir, profile, run_id, basis)
+        signoff = check(round_dir, profile, run_id, basis)
         (round_dir / basis).write_text("Concurrent draft edit", encoding="utf-8")
-        return hashes
+        return signoff
 
     monkeypatch.setattr(write_review_approval, "require_reviewer_signoff", edit_after_check)
     assert approve_feedback("--provider", "claude", "--run-id", "agent-1") == 1
@@ -266,7 +274,7 @@ def test_approval_cannot_rebind_an_edit_during_payload_construction(signed_feedb
 def test_claude_approval_requires_a_run_signoff(
     feedback_round: Path, provider: str, run_id: str, error: str, capsys
 ) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     approval = feedback_round / FEEDBACK_PROFILE.approval_path
     prior = approval.read_bytes()
     assert approve_feedback("--provider", provider, "--run-id", run_id) == 1
@@ -284,13 +292,13 @@ def assert_signoff_refusal(round_dir: Path, expected: str, capsys) -> None:
 
 @pytest.mark.parametrize("rel", [FEEDBACK_PROFILE.reviewed_artifact_path, *FEEDBACK_PROFILE.review_basis_candidates])
 def test_edit_after_signoff_refuses_approval(signed_feedback: Path, rel: str, capsys) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     (signed_feedback / rel).write_text("Edited", encoding="utf-8")
     assert_signoff_refusal(signed_feedback, f"{rel}: hash differs from reviewer sign-off {SIGNOFF_REL}", capsys)
 
 
 def test_basis_absent_from_signoff_refuses(signed_feedback: Path, capsys) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     path = signed_feedback / SIGNOFF_REL
     record = json.loads(path.read_text(encoding="utf-8"))
     basis = FEEDBACK_PROFILE.review_basis_candidates[0]
@@ -300,7 +308,7 @@ def test_basis_absent_from_signoff_refuses(signed_feedback: Path, capsys) -> Non
 
 
 def test_wrong_reviewer_type_refuses(signed_feedback: Path, capsys) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     path = signed_feedback / SIGNOFF_REL
     record = json.loads(path.read_text(encoding="utf-8"))
     record["agent_type"] = "thesis-opponent-report-reviewer"
@@ -314,7 +322,7 @@ def test_wrong_reviewer_type_refuses(signed_feedback: Path, capsys) -> None:
     [(SIGNOFF_REL, "unreadable reviewer sign-off"), ("work/review_deltas/broken.json", "unreadable review delta")],
 )
 def test_unreadable_record_refuses_approval(signed_feedback: Path, rel: str, error: str, capsys) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     path = signed_feedback / rel
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"\xff")
@@ -323,7 +331,7 @@ def test_unreadable_record_refuses_approval(signed_feedback: Path, rel: str, err
 
 @pytest.mark.parametrize("timestamp", [{}, {"generated_at": "unknown"}])
 def test_unreadable_timestamp_on_reviewed_artifact_refuses(signed_feedback: Path, timestamp: dict, capsys) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     rel = "work/review_deltas/change.json"
     write_json(signed_feedback / rel, {"current_artifact_path": FEEDBACK_PROFILE.reviewed_artifact_path, **timestamp})
     assert_signoff_refusal(signed_feedback, f"unreadable review delta {rel}", capsys)
@@ -331,7 +339,7 @@ def test_unreadable_timestamp_on_reviewed_artifact_refuses(signed_feedback: Path
 
 @pytest.mark.parametrize("stamp", [SIGNED_AT, "2026-05-11T12:00:01Z", "2026-05-11T12:00:00", "2026-05-11T12:00:01"])
 def test_same_second_or_later_delta_invalidates_signoff(signed_feedback: Path, stamp: str, capsys) -> None:
-    assert approve_feedback("--provider", "codex") == 0
+    assert approve_feedback("--provider", "codex", "--reviewer-agent", "review-agent") == 0
     rel = "work/review_deltas/change.json"
     final = FEEDBACK_PROFILE.reviewed_artifact_path
     write_json(signed_feedback / rel, {"current_artifact_path": final, "generated_at": stamp})

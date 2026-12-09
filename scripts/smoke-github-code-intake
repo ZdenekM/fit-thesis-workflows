@@ -3,7 +3,9 @@ set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
 case_prefix="__github_code_intake_smoke_$$"
-fakebin="$(mktemp -d)"
+fakebin="$(mktemp -d "${TMPDIR:-/tmp}/github-code-intake.XXXXXXXX")"
+out_file="$fakebin/import-github-code.out"
+err_file="$fakebin/import-github-code.err"
 created_cases=()
 
 cleanup() {
@@ -12,7 +14,6 @@ cleanup() {
     rm -rf "$repo_root/cases/$case_id"
   done
   rm -rf "$fakebin"
-  rm -f /tmp/import-github-code.out /tmp/import-github-code.err
 }
 trap cleanup EXIT
 
@@ -211,10 +212,10 @@ make_case() {
 expect_success() {
   local name="$1"
   shift
-  if ! PATH="$fakebin:$PATH" "$@" >/tmp/import-github-code.out 2>/tmp/import-github-code.err; then
+  if ! PATH="$fakebin:$PATH" "$@" >"$out_file" 2>"$err_file"; then
     echo "Expected success but failed: $name" >&2
-    cat /tmp/import-github-code.err >&2
-    cat /tmp/import-github-code.out >&2
+    cat "$err_file" >&2
+    cat "$out_file" >&2
     exit 1
   fi
 }
@@ -223,16 +224,16 @@ expect_failure_contains() {
   local name="$1"
   local pattern="$2"
   shift 2
-  if PATH="$fakebin:$PATH" "$@" >/tmp/import-github-code.out 2>/tmp/import-github-code.err; then
+  if PATH="$fakebin:$PATH" "$@" >"$out_file" 2>"$err_file"; then
     echo "Expected failure but passed: $name" >&2
-    cat /tmp/import-github-code.out >&2
+    cat "$out_file" >&2
     exit 1
   fi
-  if ! grep -E "$pattern" /tmp/import-github-code.out /tmp/import-github-code.err >/dev/null; then
+  if ! grep -E "$pattern" "$out_file" "$err_file" >/dev/null; then
     echo "Expected failure did not match pattern: $name" >&2
     echo "Pattern: $pattern" >&2
-    cat /tmp/import-github-code.err >&2
-    cat /tmp/import-github-code.out >&2
+    cat "$err_file" >&2
+    cat "$out_file" >&2
     exit 1
   fi
 }
@@ -299,6 +300,19 @@ expect_success \
   --expected-scope "smoke contribution" \
   --no-checkout
 round_dir="$repo_root/cases/$case_id/rounds/round-a"
+python3 - "$round_dir/work/review_manifest.json" <<'PYTEST'
+import json
+import sys
+from pathlib import Path
+
+manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+artifact = next(item for item in manifest["artifacts"] if item["path"] == "outputs/github_code_intake.md")
+generator, = artifact["generated_by"]
+assert generator["role"] == "thesis-github-code-intake", generator
+assert generator["agent"] == "import-github-code", generator
+assert generator["provider"] == "deterministic-helper", generator
+assert not artifact["feeds"] and not artifact["independent_review"]["used_findings"], artifact
+PYTEST
 expect_file_contains "PR mode output" "$round_dir/outputs/github_code_intake.md" "upstream_pr_contribution"
 expect_file_contains "PR metadata saved" "$round_dir/inputs/github/prs/owner__project__pr-123/pr.meta.json" "Smoke PR"
 expect_file_contains "comments converted" "$round_dir/inputs/github/prs/owner__project__pr-123/pr.review-comments.md" "Check edge cases"

@@ -177,8 +177,6 @@ def test_signoff_under_symlinked_cases_passes_approval_gate(tmp_path: Path, monk
         "r1",
         "--profile",
         profile.profile,
-        "--reviewer-agent",
-        FEEDBACK_AGENT,
         "--provider",
         "claude",
         "--run-id",
@@ -188,6 +186,7 @@ def test_signoff_under_symlinked_cases_passes_approval_gate(tmp_path: Path, monk
         args.extend(["--check", name])
     assert write_review_approval.main(args) == 0
     approval = json.loads((round_dir / profile.approval_path).read_text(encoding="utf-8"))
+    assert approval["reviewer_agent"] == record["agent_type"]
     assert approval["reviewed_artifact_sha256"] == record["files"][reviewed]
 
 

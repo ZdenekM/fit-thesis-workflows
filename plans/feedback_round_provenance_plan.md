@@ -4,11 +4,11 @@ Created: 2026-12-03
 
 ## Start Here
 
-State: Slices 1-4 and 6 done and reviewed; Slice 5 has a full charter (2026-12-09) built from the
-re-measurement over three real rounds (`## Progress`); the Slice 7 stub waits for its decision.
+State: Slices 1-4 and 6 done and reviewed; Slice 5 implemented 2026-12-09 and in its review
+rounds; Slice 7 was dropped to `TODO.md` (Decision Log).
 
-Next action: the charter review and its narrow re-check are done (`## Decision Log`); implement
-Slice 5 from task 1, the probe that must fail on today's tree first.
+Next action: finish Slice 5's internal round and Codex diff round, compact its charter, then run
+the Final Audit and archive the plan.
 
 Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal` and slice
 headings, or the archived charters in `plans/archive/feedback_round_provenance_plan/`.
@@ -212,16 +212,6 @@ and complete validation fails a stale selection for `outputs/` and `work/` recor
 Full charter: `plans/archive/feedback_round_provenance_plan/closed-slices-2026-12-04.md`.
 Decisions: the 2026-12-04 Slice 6 charter review and internal-round entries of the Decision Log.
 
-### Slice 7 - Scope promotion after replay
-
-Charter form: stub
-Objective: `init-review-manifest` decides `covered_by_synthesis` promotion once, after sidecar
-replay, so a producer-only sidecar cannot undo it; a declared non-use is a persisted field, refused
-with feeds or a selection, and never lets a required role's evidence or a standalone-review file
-escape (charter review F2, F4; re-check findings 1-2).
-Boundary: needs its own design of declared non-use against required-role coverage.
-Serves: Decision Log F1 of the intent round (promotion half).
-
 ## Progress
 
 - 2026-12-03: Plan created after one Codex adversarial intent round.
@@ -271,6 +261,15 @@ Serves: Decision Log F1 of the intent round (promotion half).
   operator approval; the third registered it as `import-github-code` and passed. No
   `used_findings`, promotion, declared-non-use or closed-round staleness failure appeared.
 
+- 2026-12-09: Slice 5 probe on d042f97 (Codex write run, model gpt-6.2-astra at high): the
+  documented Claude approval failed with `--reviewer-agent or --human-reviewer is required`, and a
+  parent-registered intake left the `github_intake` generator role unsatisfied. A manifest created
+  by `register-review-artifact` before the round's other steps was accepted by
+  `review-round-start`, `prepare-review-round` and `init-review-manifest`, and the parent confirmed
+  that an `init-review-manifest` rebuild keeps the import's generator record.
+- 2026-12-09: Slice 5 implemented (Codex write run in a throwaway clone; the four skill edits came
+  back as a patch because `.agents/` was read-only in its sandbox, and the parent applied them after
+  reading, restoring one dropped sentence about the generic `check-opponent-report` ID).
 ## Decision Log
 
 - 2026-12-03, intent round: `scripts/agent-review --profile plan-critic`, gpt-6.2-astra, effort
@@ -494,6 +493,20 @@ Serves: Decision Log F1 of the intent round (promotion half).
     never manifest records), the skills name every `--check`; the GitHub-backed golden-path variant
     narrowed to a registration assertion in `scripts/smoke-github-code-intake`, whose fake `gh` is
     inline (no shared smoke library added). Start Here updated.
+
+- 2026-12-09, Slice 5 decisions (tasks 4 and 5 of the charter):
+  - Opponent-report approval order: aligned in Slice 3 (charter review F5);
+    `.agents/skills/thesis-opponent-report-review/SKILL.md` refreshes the manifest before the
+    approval. No opponent round was measured, so this rests on the skill text and
+    `scripts/smoke-opponent-report`.
+  - Slice 7 dropped from this plan: found by review, absent from the three measured rounds; moved
+    to the `TODO.md` item "Decide `covered_by_synthesis` promotion once, after sidecar replay".
+  - `plans/review_manifest_closeout_repair_plan.md` stays `planned`, not superseded: by the
+    charter's rule no slice of it is wholly covered. Slices 2 (`helper_checks.py` refuses the
+    generic id, but its rebuild migration is unverified), 3 and 5 predate it or are unverified,
+    Slice 4 landed here for supervisor feedback only, and Slice 6 (opponent re-approval smoke) has
+    no equivalent. Its pointers in `plans/opponent_methodology_pipeline_plan.md` and `TODO.md` stay
+    valid; this plan's Scope line already excludes its opponent items.
 
 ## Final Audit
 

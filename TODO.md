@@ -62,6 +62,9 @@
 - [ ] Re-close the supervisor-feedback rounds closed before closeouts recorded their context.
    - Rounds closed before `plans/feedback_round_provenance_plan.md` Slice 4 have no attested context, so `check-review-manifest --require-complete` and `case-doctor` still judge them against current files and fail after `mark-sent`, case or profile edits, or workflow-code changes (three such sent rounds were measured on 2026-12-03).
    - A fresh `review-round-closeout` re-attests the current context, which the original review never saw; decide per round whether that is acceptable or whether the old round's errors are accepted as historical.
+- [ ] Decide `covered_by_synthesis` promotion once, after sidecar replay.
+   - `init-review-manifest` decides the promotion before it replays sidecars, so a producer-only sidecar can undo it; a declared non-use of internal evidence has no persisted field and could let a required role's evidence or a standalone-review file escape coverage.
+   - Found by review, not observed in real rounds (none of the three measured 2026-12-08 rounds hit it); it was the Slice 7 stub of `plans/feedback_round_provenance_plan.md`, dropped from that plan on 2026-12-09 (its `## Decision Log`). Needs its own design of declared non-use against required-role coverage.
 
 ## P1 - Evidence Coverage
 

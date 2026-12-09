@@ -155,8 +155,8 @@ def resolve_review_basis(round_dir: Path, profile: ReviewApprovalProfile, explic
 
 def require_reviewer_signoff(
     round_dir: Path, profile: ReviewApprovalProfile, run_id: str, review_basis: str
-) -> dict[str, str]:
-    """Return the handback hashes for the approval after checking both current files."""
+) -> tuple[str, dict[str, str]]:
+    """Return the signed agent type and handback hashes after checking both current files."""
     if not run_id:
         raise ValueError(f"--run-id is required for a Claude {profile.profile} approval. Re-run the review.")
     if not REVIEWER_AGENT_ID_RE.fullmatch(run_id):
@@ -195,7 +195,7 @@ def require_reviewer_signoff(
         if files[artifact] != current_hash:
             raise ValueError(f"{artifact}: hash differs from reviewer sign-off {rel}. Re-run the review.")
     _require_signoff_after_deltas(round_dir, profile.reviewed_artifact_path, signed_at, rel)
-    return files
+    return record["agent_type"], files
 
 
 def _require_signoff_after_deltas(round_dir: Path, artifact: str, signed_at: datetime, signoff_rel: str) -> None:

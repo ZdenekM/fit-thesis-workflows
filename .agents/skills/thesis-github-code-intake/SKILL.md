@@ -167,14 +167,14 @@ draft evidence until a different reviewer agent checks it.
 A downstream synthesis review certifies only the findings it uses, not the whole
 standalone artifact.
 
-After writing or revising `outputs/github_code_intake.md`, run
-`scripts/register-review-artifact <case-id> <round-id>
-outputs/github_code_intake.md --agent <producer agent>` when the current
-`work/review_role_plan.json` includes the GitHub intake role, then
-`scripts/init-review-manifest --run-checks <case-id> [round-id]` and record
-whether the intake is standalone final evidence or only covered by downstream
-synthesis. Without `--agent` the generator is recorded as `not_recorded` and the final review wave rejects the role; the preset records the skill id, so pass no other `--role`. Before relying on it, run `scripts/check-review-manifest
---require-complete <case-id> [round-id]`.
+`scripts/import-github-code` registers `outputs/github_code_intake.md` as its
+own output. When synthesis uses the intake, the parent runs
+`scripts/register-review-artifact <case-id> <round-id> outputs/github_code_intake.md
+--agent import-github-code --provider deterministic-helper --feeds <synthesis output>
+--used-findings <findings used>`. The preset supplies the role. Run
+`scripts/init-review-manifest --run-checks <case-id> [round-id]` and
+`scripts/check-review-manifest --require-complete <case-id> [round-id]` before
+relying on the review record.
 
 ## Agent Final Response Contract
 
