@@ -1,17 +1,14 @@
 # Feedback Round Provenance Plan
-Status: in_progress
+Status: done
 Created: 2026-12-03
 
 ## Start Here
 
-State: Slices 1-4 and 6 done and reviewed; Slice 5 implemented 2026-12-09 and in its review
-rounds; Slice 7 was dropped to `TODO.md` (Decision Log).
+State: done 2026-12-09; every slice closed or dropped (Slice 7 to `TODO.md`), plan archived.
 
-Next action: finish Slice 5's internal round and Codex diff round, compact its charter, then run
-the Final Audit and archive the plan.
+Next action: none in this plan. Open follow-ups live in `TODO.md`.
 
-Do not read: `plans/review_manifest_closeout_repair_plan.md` beyond its `## Goal` and slice
-headings, or the archived charters in `plans/archive/feedback_round_provenance_plan/`.
+Do not read: the archived charters in `plans/archive/feedback_round_provenance_plan/`.
 
 ## Goal
 
@@ -128,79 +125,14 @@ Decisions: the 2026-12-03 Slice 4 charter review, internal-round and Codex-round
 
 ### Slice 5 - Re-measure and close the overlap
 
-Status: planned
-Proposed commit message: Close GitHub-backed feedback rounds on the documented path
-Why: the re-measurement (`## Progress`, 2026-12-09) shows Slices 1-4 did not lower the helper
-overhead in real rounds: one of three rounds closed on its first closeout, and two defects no smoke
-covers caused most of the repair loop. The Claude-handback approval command documented in
-`.agents/skills/thesis-supervisor-feedback-review/SKILL.md` step 28 omits what
-`write_review_approval.py::reviewer_identity` and the observed-check validation require, while
-`scripts/smoke-feedback-golden-path` passes those flags itself; and
-`.agents/skills/thesis-github-code-intake/SKILL.md` `## Review Loop` says `--agent <producer
-agent>`, which parents read as themselves although `scripts/import-github-code` produced the file,
-so `agent_coverage.py::label_indicates_unsatisfied_role` refused it and the append-only
-`generated_by` left a hand edit of the manifest as the only way out.
-Expected paths:
-- `scripts/smoke-feedback-golden-path`, `scripts/smoke-github-code-intake`,
-  `scripts/smoke-supervisor-report`, `scripts/smoke-opponent-report`
-- `src/thesis_review_workflow/cli/write_review_approval.py`,
-  `src/thesis_review_workflow/review_approvals.py`,
-  `src/thesis_review_workflow/cli/import_github_code.py`,
-  `src/thesis_review_workflow/review_manifest.py`
-- `.agents/skills/thesis-supervisor-feedback-review/SKILL.md`,
-  `.agents/skills/thesis-supervisor-feedback/SKILL.md`,
-  `.agents/skills/thesis-supervisor-report-review/SKILL.md`,
-  `.agents/skills/thesis-opponent-report-review/SKILL.md`,
-  `.agents/skills/thesis-github-code-intake/SKILL.md`, `docs/agent-profile-matrix.md`
-- `tests/test_review_approvals.py`, `tests/test_reviewer_signoff_hook.py`,
-  `tests/test_review_manifest_helpers.py`, `tests/test_github_intake.py`,
-  `tests/test_agent_coverage.py`
-- `plans/feedback_round_provenance_plan.md`, `plans/review_manifest_closeout_repair_plan.md`,
-  `plans/archive/`, `plans/opponent_methodology_pipeline_plan.md`, `TODO.md`
-Tasks:
-1. Probe first, through the real producers, each defect where its producer already runs: the
-   Claude path of `scripts/smoke-feedback-golden-path` approves with exactly the flags step 28
-   documents, and `scripts/smoke-github-code-intake` follows a `--no-checkout` import with the
-   registration the intake skill documents and asserts that the record satisfies the
-   `github_intake` generator role. Record in `## Progress` how both fail on today's tree, and
-   whether `review-round-start`, `prepare-review-round` and `init-review-manifest` accept a
-   manifest the import created before them. A defect the probe does not reproduce drops its task
-   (recorded); a failure on anything else stops the slice for re-scoping here.
-2. Approval: with `--run-id`, `scripts/write-review-approval` takes the reviewer agent from the
-   sign-off's `agent_type` when `--reviewer-agent` is absent and refuses a differing one (the
-   sign-off is read before `write_review_approval.py::reviewer_identity`). The Claude commands of
-   step 28 and of the supervisor-report and opponent-report review skills name every `--check`
-   their profile requires, observed-only ones included; the smokes' Claude paths use exactly
-   those commands, and callers passing a differing reviewer agent are updated.
-3. Intake: the intake skill's registration names `--agent import-github-code --provider
-   deterministic-helper`. If task 1 shows an early manifest is accepted, `scripts/import-github-code`
-   also registers its output as generator (no feeds, no selection; the parent adds `--feeds` and
-   `--used-findings` per profile); otherwise the skill text alone carries the fix. No new refusal
-   rule for parent labels (it would be a label heuristic, AGENTS.md).
-4. Record without code: the opponent-report approval order was aligned in Slice 3 (charter review
-   F5) and `.agents/skills/thesis-opponent-report-review/SKILL.md` orders the manifest refresh
-   before the approval; the measurement held no opponent round. The three rounds already declared
-   `review_phase: early`, so no lighter path is proposed here.
-5. Decide and record in `## Decision Log`: Slice 7 from the measurement (no promotion or
-   declared-non-use failure); `plans/review_manifest_closeout_repair_plan.md` by a closed rule:
-   supersede and archive it if each of its slices is landed here, owned by
-   `plans/opponent_methodology_pipeline_plan.md`, or covered by a named smoke; otherwise shrink it
-   to the uncovered slices. Update this plan's `## Scope` line, `TODO.md` and the opponent plan's
-   pointers in the same commit.
-Out of scope: a retraction path for an already mislabelled `generated_by` entry (residual; the
-affected private rounds are closed), a lighter early-phase profile (operator proposal only),
-rewriting private case JSON, and any change to the semantic, independent-review or sendability
-gates. Generator coverage by a deterministic helper label is today's behavior (the third measured
-round closed with it); task 3 only records it at the producer.
-Verification:
-- `scripts/smoke-feedback-golden-path` (both variants), `scripts/smoke-github-code-intake`,
-  `scripts/smoke-review-round-closeout`, `scripts/smoke-review-approval`,
-  `scripts/smoke-register-review-artifact`, `scripts/smoke-agent-coverage`,
-  `scripts/smoke-opponent-report`, `scripts/smoke-supervisor-report`, run sequentially
-- `pants test tests/test_review_approvals.py tests/test_reviewer_signoff_hook.py tests/test_review_manifest_helpers.py tests/test_github_intake.py tests/test_agent_coverage.py`
-- `python3 tests/test_plan_contract.py`, `scripts/check-private`, `scripts/check-scripts`,
-  `git diff --check`
-- `pants run scripts:omen -- complexity --focus <each touched Python module>` (advisory)
+Charter form: compacted
+Landed: d042f97, 99fc46d, 2f9bed8 and the closure commit
+The re-measurement over three real rounds found two uncovered defects: the Claude approval command
+the skills documented, and the GitHub intake registered as the parent. The writer now takes the
+reviewer from the sign-off and checks the signed run id for independence, the skills give complete
+commands, and the import records its own generator in a replayed sidecar. Slice 7 went to `TODO.md`.
+Full charter: `plans/archive/feedback_round_provenance_plan/closed-slices-2026-12-09.md`.
+Decisions: the 2026-12-09 Slice 5 charter review, Slice 5 decisions and Slice 5 internal round entries of the Decision Log.
 
 ### Slice 6 - Registration integrity
 
@@ -527,6 +459,17 @@ Decisions: the 2026-12-04 Slice 6 charter review and internal-round entries of t
 
 ## Final Audit
 
-Not started. Expected closeout: the Slice 1-4 verification commands, `scripts/smoke-opponent-report`,
-`scripts/smoke-refresh-round-hashes`, `scripts/smoke-supervisor-report` and
-`scripts/smoke-opponent-closeout`, run sequentially.
+2026-12-09 on 2f9bed8, run sequentially, all exit 0 (`.ai/local/slice5-fix-gates.log`, maintainer
+artifact): `scripts/smoke-feedback-golden-path`, `scripts/smoke-github-code-intake`,
+`scripts/smoke-review-round-closeout`, `scripts/smoke-review-approval`,
+`scripts/smoke-register-review-artifact`, `scripts/smoke-agent-coverage`,
+`scripts/smoke-review-manifest`, `scripts/smoke-opponent-report`, `scripts/smoke-supervisor-report`,
+`scripts/smoke-opponent-closeout`, `scripts/smoke-refresh-round-hashes`,
+`scripts/smoke-opponent-materials`, `scripts/check-scripts`, `scripts/check-private`,
+`git diff --check`, and `pants test` on the approval, sign-off hook, manifest helper, GitHub intake,
+agent coverage, profile contract and plan contract modules.
+Residual risks: the parent still lists every `--check` of an approval by hand; a refreshed intake
+keeps its old reviewed hash until re-review (stale-selection checks fail it); rounds closed before
+Slice 4 stay unattested (`TODO.md`); the Goal's "first closeout" claim is measured on synthetic
+smokes only until the next real rounds.
+Archive decision: done, moved to `plans/archive/feedback_round_provenance_plan.md`.
