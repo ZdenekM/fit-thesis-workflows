@@ -89,13 +89,13 @@ def parse_date(value: str) -> dt.date | None:
         return None
 
 
-def days_label(target: dt.date, today: dt.date) -> str:
+def days_label(target: dt.date, today: dt.date, past: str = "days after deadline") -> str:
     delta = (target - today).days
     if delta == 0:
         return "today"
     if delta > 0:
         return f"{delta} days left"
-    return f"{abs(delta)} days after deadline"
+    return f"{abs(delta)} {past}"
 
 
 def calibration(recommended: dt.date | None, official: dt.date | None, today: dt.date) -> str:
@@ -130,12 +130,24 @@ def semestral_lines(
     if credit_deadline is None or today > credit_deadline:
         return []
     defence_from = parse_date(row.get("semestral_defence_from", ""))
-    defence = parse_date(case_fields.get("semestral defence", ""))
+    defence_value = case_fields.get("semestral defence", "")
+    defence = parse_date(defence_value)
     lines = [f"Semestral credit deadline: {credit_deadline.isoformat()} ({days_label(credit_deadline, today)})"]
     if defence_from:
         lines.append(f"Semestral defence not before: {defence_from.isoformat()} ({days_label(defence_from, today)})")
+    if defence_value and defence is None:
+        lines.append(
+            f"Warning: Semestral defence in case.md is not an ISO date (YYYY-MM-DD): {defence_value!r}; "
+            "fix it before relying on the dates below."
+        )
     if defence:
-        lines.append(f"Semestral defence: {defence.isoformat()} ({days_label(defence, today)})")
+        lines.append(f"Semestral defence: {defence.isoformat()} ({days_label(defence, today, past='days ago')})")
+        if (defence_from and defence < defence_from) or defence > credit_deadline:
+            lines.append(
+                "Warning: Semestral defence lies outside the configured window "
+                f"({defence_from.isoformat() if defence_from else 'no earliest date'} to {credit_deadline.isoformat()}); "
+                "confirm the date with the supervisor."
+            )
     if work_type == "DP":
         if defence:
             text_due = defence - dt.timedelta(days=SEMESTRAL_TEXT_LEAD_DAYS)

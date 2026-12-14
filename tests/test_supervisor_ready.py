@@ -155,6 +155,37 @@ def test_semestral_lines_for_bp_name_no_text_deadline() -> None:
     assert not any("text due" in line for line in lines)
 
 
+def test_semestral_lines_warn_on_a_malformed_defence_date() -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "20.1.2027"}, dt.date(2026, 12, 14)
+    )
+
+    assert any(line.startswith("Warning: Semestral defence in case.md is not an ISO date") for line in lines)
+
+
+def test_semestral_lines_warn_on_a_defence_outside_the_window() -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-05"}, dt.date(2026, 12, 14)
+    )
+
+    assert any(line.startswith("Warning: Semestral defence lies outside the configured window") for line in lines)
+
+
+def test_configured_semestral_dates_parse_and_precede_the_final_deadline() -> None:
+    config_path = Path(__file__).resolve().parents[1] / "config" / "supervisor-deadlines.tsv"
+    for row in supervisor_deadline.read_deadlines(config_path):
+        label = f"{row.get('academic_year')} {row.get('work_type')}"
+        for column in ("semestral_defence_from", "semestral_credit_deadline"):
+            value = row.get(column, "")
+            assert not value or supervisor_deadline.parse_date(value), f"{label}: {column} must be an ISO date"
+        defence_from = supervisor_deadline.parse_date(row.get("semestral_defence_from", ""))
+        credit = supervisor_deadline.parse_date(row.get("semestral_credit_deadline", ""))
+        if defence_from:
+            assert credit and defence_from < credit, f"{label}: defence window must end at the credit deadline"
+        if credit:
+            assert credit < supervisor_deadline.parse_date(row["official_deadline"]), label
+
+
 def test_semestral_lines_disappear_after_the_credit_deadline_or_without_config() -> None:
     assert supervisor_deadline.semestral_lines(SEMESTRAL_ROW, "DP", {}, dt.date(2027, 2, 6)) == []
     assert supervisor_deadline.semestral_lines({}, "DP", {}, dt.date(2026, 12, 14)) == []

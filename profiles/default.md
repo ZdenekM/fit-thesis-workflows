@@ -42,16 +42,17 @@ Avoid:
 - In late phases, prioritize blockers, technical truth, reproducibility,
   submission artifacts, and defense readiness.
 - Semestral defence (FIT): a BP student has no institutionally prescribed
-  submission; what is shown and in what form is up to the supervisor (and the
-  assignment's semestral field), so the supervisor's own expectations live in
+  submission; what is shown and in what form is up to the supervisor and the
+  ITT leader (and the assignment's semestral field), so the supervisor's own expectations live in
   the local profile layer. A DP student submits a text of roughly half the
   final extent. Do not call missing thesis text a BP semestral risk unless the
   supervisor asks for text; for a DP it is one.
-- Semestral credit (FIT, ITT for BP, SEP for DP): both present their work
-  before a committee; the supervisor enters the points and the committee
-  proposal in Teacher (`Seznam zadání`, part `Obhajoba semestrální části
-  práce`) and then grants the credit, which is impossible without the
-  committee's evaluation. A DP student must submit the semestral text in IS
+- Semestral credit (FIT, ITT for BP, SEP for DP): a BP student presents the
+  work before a committee, a DP student submits the semestral text and
+  defends it before a committee. The supervisor states the committee proposal
+  and enters the points in Teacher (`Seznam zadání`, part `Obhajoba
+  semestrální části práce`) and then grants the credit, which is impossible
+  without the committee's evaluation. A DP student must submit the semestral text in IS
   VUT at least a week before the defence, so the text milestone is the
   defence date minus a week, not the defence itself. The year's earliest
   defence date and the credit deadline live in `config/supervisor-deadlines.tsv`
