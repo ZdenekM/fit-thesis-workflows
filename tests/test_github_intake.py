@@ -287,7 +287,12 @@ def test_confirmed_gh_auth_gives_every_github_git_call_its_credentials(tmp_path:
             target = Path(args[-1])
             target.mkdir(parents=True)
             (target / "main.py").write_text("x = 1\n", encoding="utf-8")
-        return import_github_code.CommandResult(args=args, returncode=0, stdout="gh version x\n", stderr="")
+        stdout = "gh version x\n"
+        if "show-ref" in args and args[-1] == "refs/tags/v1":
+            stdout = "a" * 40 + " refs/tags/v1\n"
+        elif "--verify" in args:
+            stdout = "a" * 40 + "\n"
+        return import_github_code.CommandResult(args=args, returncode=0, stdout=stdout, stderr="")
 
     monkeypatch.setattr(import_github_code, "command_available", lambda name: True)
     monkeypatch.setattr(import_github_code, "run", fake_run)
@@ -418,6 +423,10 @@ def test_each_repo_carries_its_own_pin_and_the_single_repo_flags_still_work() ->
     assert [(spec.commit, spec.ref) for spec in single.repo_specs] == [(SHA_CODE, None)]
     single = import_github_code.parse_args(["case-a", "--repo", "owner/code", "--ref", "main"])
     assert [(spec.commit, spec.ref) for spec in single.repo_specs] == [(None, "main")]
+    tag = import_github_code.parse_args(["case-a", "--repo", "owner/code", "--ref", "pkg@1.2.3"])
+    assert [(spec.commit, spec.ref) for spec in tag.repo_specs] == [(None, "pkg@1.2.3")]
+    inline = import_github_code.parse_args(["case-a", "--repo", "git@github.com:owner/code@pkg@1.2.3"])
+    assert [(spec.canonical, spec.ref) for spec in inline.repo_specs] == [("owner/code", "pkg@1.2.3")]
     scp = import_github_code.parse_args(["case-a", "--repo", "git@github.com:owner/code.git@release/1"])
     assert [(spec.canonical, spec.commit, spec.ref) for spec in scp.repo_specs] == [("owner/code", None, "release/1")]
 
@@ -432,6 +441,9 @@ def test_a_revision_given_twice_or_for_several_repos_at_once_is_refused(capsys) 
         "commit SHA": ["--repo", "owner/code", "--commit", "main"],
         "more than once": ["--repo", f"owner/code@{SHA_CODE}", "--repo", "Owner/Code@main"],
         "branch or tag name": ["--repo", "owner/code", "--ref=-x"],
+        "--ref must be": ["--repo", "owner/code", "--ref="],
+        "--commit must be": ["--repo", "owner/code", "--commit="],
+        "exactly one --repo;": ["--repo", "owner/code", "--repo", "owner/tests", "--ref="],
     }
     for message, argv in cases.items():
         try:
@@ -443,14 +455,16 @@ def test_a_revision_given_twice_or_for_several_repos_at_once_is_refused(capsys) 
         assert message in capsys.readouterr().err
 
 
-def fake_git_run(revisions: dict[str, str]):
-    """A `run` stand-in whose checkouts resolve a requested revision through `revisions`."""
+def fake_git_run(revisions: dict[str, str], refs: dict[str, str] | None = None):
+    """A `run` stand-in: `revisions` maps what a checkout is given to the commit it lands on,
+    `refs` maps fetched full ref names (`refs/remotes/origin/<branch>`, `refs/tags/<tag>`) to commits."""
     from thesis_review_workflow.cli import import_github_code
 
     checked_out: dict[str, str] = {}
+    known_refs = refs or {}
 
     def fake_run(args: list[str], **kwargs: object):
-        stdout = ""
+        stdout, returncode = "", 0
         if args[:3] == ["gh", "repo", "view"]:
             stdout = "{}"
         elif "clone" in args:
@@ -458,10 +472,15 @@ def fake_git_run(revisions: dict[str, str]):
             target.mkdir(parents=True)
             (target / "main.py").write_text("x = 1\n", encoding="utf-8")
         elif "checkout" in args:
-            checked_out[args[args.index("-C") + 1]] = revisions[args[-1]]
+            checked_out[args[args.index("-C") + 1]] = revisions.get(args[-1], args[-1])
         elif args[-2:] == ["rev-parse", "HEAD"]:
             stdout = checked_out.get(args[args.index("-C") + 1], "f" * 40) + "\n"
-        return import_github_code.CommandResult(args=args, returncode=0, stdout=stdout, stderr="")
+        elif "show-ref" in args:
+            full_ref = args[-1]
+            stdout, returncode = (f"{known_refs[full_ref]} {full_ref}\n", 0) if full_ref in known_refs else ("", 1)
+        elif "--verify" in args:
+            stdout = args[-1].removesuffix("^{commit}") + "\n"
+        return import_github_code.CommandResult(args=args, returncode=returncode, stdout=stdout, stderr="")
 
     return fake_run
 
@@ -527,7 +546,11 @@ def test_a_live_ref_or_an_unresolved_pin_is_never_recorded_as_the_commit_read(tm
     monkeypatch.setattr(import_github_code, "summarize_toolchain", lambda ctx: {"gh": "fixture"})
     monkeypatch.setattr(import_github_code, "command_available", lambda name: True)
     # `0000123` names a tag that points elsewhere; `x#1` is a branch.
-    monkeypatch.setattr(import_github_code, "run", fake_git_run({"0000123": SHA_TESTS, "x#1": SHA_CODE}))
+    monkeypatch.setattr(
+        import_github_code,
+        "run",
+        fake_git_run({"0000123": SHA_TESTS}, {"refs/remotes/origin/x#1": SHA_CODE, "refs/tags/0000123": SHA_TESTS}),
+    )
 
     assert (
         import_github_code.main(["case-a", "round-a", "--repo", "owner/code@x#1", "--repo", "owner/tests@0000123"]) == 0
@@ -540,3 +563,50 @@ def test_a_live_ref_or_an_unresolved_pin_is_never_recorded_as_the_commit_read(tm
     output = (round_dir / "outputs/github_code_intake.md").read_text(encoding="utf-8")
     assert "`owner/code` was imported from a live ref, not a pinned commit SHA." in output
     assert "Requested commit `0000123` in `owner/tests` resolved to" in output
+
+
+def test_a_ref_resolves_only_through_an_exact_branch_or_tag(tmp_path: Path, monkeypatch) -> None:
+    """`git checkout` also takes a describe string; a name no branch or tag carries selects nothing."""
+    from thesis_review_workflow.cli import import_github_code
+
+    round_dir = tmp_path / "cases" / "case-a" / "rounds" / "round-a"
+    round_dir.mkdir(parents=True)
+    refs = {
+        "refs/remotes/origin/feature/x": SHA_CODE,
+        "refs/remotes/origin/both": SHA_CODE,
+        "refs/tags/both": SHA_TESTS,
+    }
+    monkeypatch.setattr(import_github_code, "command_available", lambda name: True)
+    monkeypatch.setattr(import_github_code, "run", fake_git_run({}, refs))
+    ctx = make_import_context(tmp_path, round_dir)
+
+    assert import_github_code.checkout_repo(ctx, "owner", "code", "feature/x", None) == (
+        SHA_CODE,
+        "requested ref checkout",
+    )
+    for ref in (f"no-such-tag-1-g{SHA_TESTS[:7]}", "both"):
+        assert import_github_code.checkout_repo(ctx, "owner", f"other-{len(ref)}", ref, None) == (
+            "unavailable",
+            "checkout failed: requested ref",
+        )
+        assert any(f"`{ref}`" in item and "names no fetched branch or tag" in item for item in ctx.limitations)
+
+
+def test_a_refresh_whose_pin_fails_leaves_none_of_the_previous_checkout_evidence(tmp_path: Path, monkeypatch) -> None:
+    from thesis_review_workflow.cli import import_github_code
+
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    round_dir.mkdir(parents=True)
+    monkeypatch.setattr(import_github_code, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(import_github_code, "summarize_toolchain", lambda ctx: {"gh": "fixture"})
+    monkeypatch.setattr(import_github_code, "command_available", lambda name: True)
+    monkeypatch.setattr(import_github_code, "run", fake_git_run({SHA_CODE: SHA_CODE, "abc1234": SHA_TESTS}))
+    intake = round_dir / "work" / "github-intake"
+
+    assert import_github_code.main(["case-a", "round-a", "--repo", f"owner/code@{SHA_CODE}"]) == 0
+    written = {path.name.removeprefix("owner__code__standalone.") for path in intake.glob("owner__code__standalone.*")}
+    assert written == set(import_github_code.STANDALONE_EVIDENCE_SUFFIXES)
+
+    assert import_github_code.main(["case-a", "round-a", "--repo", "owner/code@abc1234", "--refresh"]) == 0
+    assert not list(intake.glob("owner__code__standalone.*"))
+    assert not (round_dir / "work" / "code" / "owner__code__standalone").exists()

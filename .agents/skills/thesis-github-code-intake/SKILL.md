@@ -113,7 +113,11 @@ Typical user-provided inputs:
    only if its `HEAD` matches it, so a tag or branch spelled like the SHA is
    recorded as a limitation, not as the pinned commit (a tag or branch with a
    hexadecimal name needs the single-repository `--ref`). Any other `REV` is a
-   branch or tag, with the live-ref limitation. The generated
+   branch or tag, with the live-ref limitation; it must name an exact fetched
+   branch or tag (a name neither carries, or a branch and a tag at different
+   commits, is a limitation, not a checkout). The first `@` after the
+   repository name starts the revision, so a tag such as `pkg@1.2.3` works in
+   both forms. The generated
    `inputs/github/code-manifest.generated.yml` names each repository's
    `requested_commit` or `requested_ref`, and its `checkout_sha` only when the
    checkout holds that revision. `--ref` and `--commit` are the

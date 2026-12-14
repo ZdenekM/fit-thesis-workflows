@@ -492,4 +492,19 @@ if grep -q "live ref" "$round_dir/outputs/github_code_intake.md"; then
   exit 1
 fi
 
+# A remote-only branch resolves exactly; a describe-like name that no branch or tag carries does not.
+git -C "$tests_bare" update-ref refs/heads/feature/x "$tests_pin"
+case_id="${case_prefix}_branch_refs"
+make_case "$case_id"
+expect_success \
+  "branch pin and an unknown describe-like name" \
+  "$repo_root/scripts/import-github-code" "$case_id" \
+  --repo "owner/tests@feature/x" \
+  --repo "owner/project@no-such-tag-1-g${project_pin:0:7}"
+round_dir="$repo_root/cases/$case_id/rounds/round-a"
+expect_file_contains "remote-only branch checked out" "$round_dir/work/github-intake/owner__tests__standalone.checkout-sha.txt" "$tests_pin"
+expect_file_contains "branch pin keeps the live-ref limitation" "$round_dir/outputs/github_code_intake.md" "imported from a live ref"
+expect_file_contains "unknown name recorded" "$round_dir/outputs/github_code_intake.md" "names no fetched branch or tag"
+expect_path_absent "unknown name leaves no checkout" "$round_dir/work/code/owner__project__standalone"
+
 echo "GitHub code intake smoke passed"

@@ -843,6 +843,43 @@ def import_repo(ctx: ImportContext, spec: RepoSpec) -> None:
     )
 
 
+# What `checkout_repo` and `inventory_workspace` write per standalone checkout as
+# `work/github-intake/<owner>__<repo>__standalone.<suffix>`; a refresh clears them with the checkout.
+STANDALONE_EVIDENCE_SUFFIXES = (
+    "checkout-sha.txt",
+    "remotes.txt",
+    "status.txt",
+    "recent-log.txt",
+    "submodules.txt",
+    "inventory.md",
+)
+SHA_RE = re.compile(r"[0-9a-f]{40,64}")
+
+
+def resolve_branch_or_tag(work_dir: Path, ref: str) -> str | None:
+    """The commit an exact fetched branch or tag names, or `None` when none does or they disagree.
+
+    Any git revision lookup of the name, even spelled `refs/tags/<name>`, also reads a
+    `git describe` string (`x-1-g<sha>`) as a commit, so a name no branch or tag carries could
+    select one. `show-ref --verify` matches the full ref name only; only the object id it prints
+    is then peeled to a commit.
+    """
+    commits = set()
+    for full_ref in (f"refs/remotes/origin/{ref}", f"refs/tags/{ref}"):
+        listed = run(["git", "-C", str(work_dir), "show-ref", "--verify", full_ref], allow_failure=True)
+        fields = listed.stdout.split()
+        if listed.returncode != 0 or len(fields) != 2 or fields[1] != full_ref or not SHA_RE.fullmatch(fields[0]):
+            continue
+        peeled = run(
+            ["git", "-C", str(work_dir), "rev-parse", "--verify", "--quiet", f"{fields[0]}^{{commit}}"],
+            allow_failure=True,
+        )
+        sha = peeled.stdout.strip()
+        if peeled.returncode == 0 and SHA_RE.fullmatch(sha):
+            commits.add(sha)
+    return commits.pop() if len(commits) == 1 else None
+
+
 def checkout_repo(
     ctx: ImportContext,
     owner: str,
@@ -863,8 +900,18 @@ def checkout_repo(
         return "unavailable", "checkout failed: clone"
     run_github_git(ctx, ["-C", str(work_dir), "fetch", "--all", "--tags"])
     requested = commit or ref
-    if requested:
-        checkout = run_github_git(ctx, ["-C", str(work_dir), "checkout", "--detach", requested])
+    target = commit
+    if ref and not commit:
+        target = resolve_branch_or_tag(work_dir, ref)
+        if target is None:
+            remove_tree(work_dir)
+            ctx.limitations.append(
+                f"Requested ref `{ref}` in `{owner}/{repo_name}` names no fetched branch or tag, "
+                "or names a branch and a tag at different commits; the checkout was removed."
+            )
+            return "unavailable", "checkout failed: requested ref"
+    if target:
+        checkout = run_github_git(ctx, ["-C", str(work_dir), "checkout", "--detach", target])
         if checkout.returncode != 0:
             # The clone holds the default branch, not the requested revision. Leaving it would
             # make unrecorded code look reviewable to materiality and prepare-code-workspace.
@@ -1199,6 +1246,14 @@ def preflight_all_targets(ctx: ImportContext, specs: list[RepoSpec], pr_urls: li
             targets.append(
                 (ctx.round_dir / "work" / "code" / f"{spec.slug}__standalone", "repository checkout directory")
             )
+            # A refreshed checkout that fails must not leave the previous revision's evidence.
+            targets.extend(
+                (
+                    ctx.round_dir / "work" / "github-intake" / f"{spec.slug}__standalone.{suffix}",
+                    "repository checkout evidence",
+                )
+                for suffix in STANDALONE_EVIDENCE_SUFFIXES
+            )
     for url in pr_urls:
         owner, repo_name, number = parse_pr_url(url)
         targets.append(
@@ -1394,17 +1449,21 @@ def resolve_repo_specs(parser: argparse.ArgumentParser, args: argparse.Namespace
     One `--ref`/`--commit` for several repositories would check every one of them out at the same
     revision, which is right for none of them, so several repositories each carry their own pin.
     """
-    if args.ref and args.commit:
+    # `is not None`: an empty value from an unset shell variable must fail, not import a live ref.
+    ref_given, commit_given = args.ref is not None, args.commit is not None
+    if ref_given and commit_given:
         parser.error("give either --ref or --commit, not both")
-    if (args.ref or args.commit) and len(args.repo) != 1:
+    if (ref_given or commit_given) and len(args.repo) != 1:
         parser.error(
             "--ref and --commit apply to exactly one --repo; pin each of several repositories "
             "as --repo OWNER/REPO@REV"
         )
-    if args.commit and not is_commit_sha(args.commit):
+    if commit_given and not is_commit_sha(args.commit):
         parser.error("--commit must be a commit SHA of 7-64 hexadecimal characters")
-    if args.ref and not is_revision(args.ref):
-        parser.error("--ref must be a branch or tag name, without a leading '-', whitespace, or any of @:~^?*[\\")
+    if ref_given and not is_revision(args.ref):
+        parser.error(
+            "--ref must be a branch or tag name, without a leading '-', whitespace, '..', '@{' or any of :~^?*[\\"
+        )
     specs: list[RepoSpec] = []
     seen: set[str] = set()
     for value in args.repo:
@@ -1412,7 +1471,7 @@ def resolve_repo_specs(parser: argparse.ArgumentParser, args: argparse.Namespace
             owner, name, revision = parse_repo_spec(value)
         except GitHubValueError as exc:
             parser.error(str(exc))
-        if revision and (args.ref or args.commit):
+        if revision and (ref_given or commit_given):
             parser.error(f"--repo {value} already names its revision; drop --ref/--commit")
         if revision:
             commit, ref = (revision, None) if is_commit_sha(revision) else (None, revision)

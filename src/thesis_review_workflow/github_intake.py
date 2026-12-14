@@ -7,16 +7,18 @@ import re
 from pathlib import Path
 from typing import Any
 
-GITHUB_REPO_RE = re.compile(
-    r"^(?:https://github\.com/|git@github\.com:)?" r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
+GITHUB_REPO_PATTERN = (
+    r"(?:https://github\.com/|git@github\.com:)?" r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?"
 )
-# `<repository>@<revision>`: the revision is everything after the last `@` and may hold `/`
-# (a branch such as `feature/x`) but none of the characters git forbids in a ref name, and it
-# never starts with `-`, which git would read as an option. The `:` exclusion keeps the `@` of
-# the `git@github.com:` prefix from reading as a pin.
-REVISION_PATTERN = r"[^@\s:~^?*\[\\-][^@\s:~^?*\[\\]*"
+GITHUB_REPO_RE = re.compile(rf"^{GITHUB_REPO_PATTERN}/?$")
+# A revision git can take as a branch, tag or commit name, never as an option (leading `-`),
+# a range (`..`), a reflog or upstream expression (`@{`, a lone `@`) or a pattern. `@` inside
+# a name stays allowed: tags such as `pkg@1.2.3` exist.
+REVISION_PATTERN = r"(?!-)(?!.*\.\.)(?!.*@\{)(?!@$)[^\s:~^?*\[\\]+"
 REVISION_RE = re.compile(rf"^{REVISION_PATTERN}$")
-GITHUB_REPO_REVISION_RE = re.compile(rf"^(?P<repo>.+)@(?P<revision>{REVISION_PATTERN})$")
+# `<repository>@<revision>`: repository names hold no `@`, so the first `@` after the repository
+# is the delimiter, and the `@` of the `git@github.com:` prefix never reads as a pin.
+GITHUB_REPO_REVISION_RE = re.compile(rf"^{GITHUB_REPO_PATTERN}@(?P<revision>{REVISION_PATTERN})$")
 COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 GITHUB_PR_RE = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/"
@@ -65,9 +67,8 @@ def parse_repo_spec(value: str) -> tuple[str, str, str | None]:
     """
     text = value.strip()
     match = GITHUB_REPO_REVISION_RE.match(text)
-    if match and GITHUB_REPO_RE.match(match.group("repo")):
-        owner, repo = parse_repo(match.group("repo"))
-        return owner, repo, match.group("revision")
+    if match:
+        return match.group("owner"), match.group("repo"), match.group("revision")
     owner, repo = parse_repo(text)
     return owner, repo, None
 
