@@ -153,13 +153,14 @@ def semestral_lines(
     earned_value = case_fields.get("semestral credit earned", "")
     if earned_value:
         earned_year = normalize_academic_year(earned_value)
-        if earned_year and (not case_year or earned_year <= case_year):
+        consecutive = bool(earned_year) and int(earned_year[5:]) == int(earned_year[:4]) + 1
+        if consecutive and (not case_year or earned_year < case_year):
             return [
                 f"Semestral credit: earned in {earned_year} (case.md); no semestral defence or text "
                 "milestone applies this academic year."
             ]
         warning = (
-            f"Warning: Semestral credit earned in case.md is not an academic year up to {case_year or 'this one'}: "
+            f"Warning: Semestral credit earned in case.md is not an academic year before {case_year or 'this one'}: "
             f"{earned_value!r}; the milestones below assume the credit is still outstanding."
         )
     else:

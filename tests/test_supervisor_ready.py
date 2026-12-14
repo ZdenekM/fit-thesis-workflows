@@ -235,13 +235,13 @@ def test_semestral_lines_drop_the_milestones_when_the_credit_was_earned_earlier(
     ]
 
 
-@pytest.mark.parametrize("value", ["2027/2028", "yes"])
+@pytest.mark.parametrize("value", ["2026/2027", "2027/2028", "2026/2025", "yes"])
 def test_semestral_lines_keep_the_milestones_for_an_unusable_earned_credit_value(value: str) -> None:
     lines = supervisor_deadline.semestral_lines(
         SEMESTRAL_ROW, "DP", {"semestral credit earned": value}, dt.date(2026, 12, 14)
     )
 
-    assert lines[0].startswith("Warning: Semestral credit earned in case.md is not an academic year up to 2026/2027")
+    assert lines[0].startswith("Warning: Semestral credit earned in case.md is not an academic year before 2026/2027")
     assert any(line.startswith("Semestral text due in IS VUT: at least 7 days before") for line in lines)
 
 

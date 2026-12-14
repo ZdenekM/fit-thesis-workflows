@@ -29,7 +29,7 @@ student's committee defence of the semestral part (optional); it depends on
 the committee the student is assigned to, so it is set per case; for a DP it lets
 `scripts/check-supervisor-ready` compute the date the semestral text is due in
 IS VUT. `Semestral credit earned` is the academic year (`YYYY/YYYY`) in which
-the student already passed the semestral part, typically the previous one;
+the student already passed the semestral part, an earlier one than the case's;
 fill it only when the supervisor confirms it, and the deadline context then
 drops this year's semestral milestones.
 
