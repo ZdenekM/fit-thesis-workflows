@@ -199,7 +199,7 @@ standalone artifact.
 `scripts/import-github-code` records itself as the generator in
 `work/review_artifacts/github_code_intake.json`. The parent runs
 `scripts/init-review-manifest <case-id> [round-id]` to record the generator. Each
-rebuild replays the sidecar. When synthesis uses the intake, the parent runs `scripts/register-review-artifact <case-id> <round-id> outputs/github_code_intake.md --feeds <synthesis output> --used-findings <findings used>`. Run
+rebuild replays the sidecar. When synthesis uses the intake, the parent runs `scripts/register-review-artifact <case-id> <round-id> outputs/github_code_intake.md --agent import-github-code --provider deterministic-helper --feeds <synthesis output> --used-findings <findings used>`, naming the script as the generator (as its sidecar does), never `parent-session`, because `generated_by` only grows. Run
 `scripts/init-review-manifest --run-checks <case-id> [round-id]` and
 `scripts/check-review-manifest --require-complete <case-id> [round-id]` before
 relying on the review record.

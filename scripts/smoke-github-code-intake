@@ -342,7 +342,8 @@ synthesis=outputs/feedback_student.md
 selection="The PR changes src/feature.py and its tests."
 printf '%s\n' "$selection" >"$round_dir/$synthesis"
 expect_success "register parent selection" "$repo_root/scripts/register-review-artifact" \
-  "$case_id" round-a outputs/github_code_intake.md --feeds "$synthesis" --used-findings "$selection"
+  "$case_id" round-a outputs/github_code_intake.md --agent import-github-code --provider deterministic-helper \
+  --feeds "$synthesis" --used-findings "$selection"
 assert_intake_registration "$synthesis" "$selection"
 expect_success "replay sidecar after selection" "$repo_root/scripts/init-review-manifest" "$case_id" round-a
 assert_intake_registration "$synthesis" "$selection"

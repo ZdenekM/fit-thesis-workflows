@@ -585,6 +585,7 @@ def check_agent_coverage_gate(
 
 
 def artifact_review_ok(
+    path: str,
     artifact: dict[str, Any],
     manifest: dict[str, Any],
     artifacts_by_path: dict[str, dict[str, Any]],
@@ -595,7 +596,6 @@ def artifact_review_ok(
     errors: list[str],
     warnings: list[str],
 ) -> None:
-    path = artifact.get("path")
     scope = artifact.get("review_scope")
     review = artifact.get("independent_review")
     if scope not in KNOWN_REVIEW_SCOPES:
@@ -879,6 +879,7 @@ def check_artifacts(
                 errors=errors,
             )
         artifact_review_ok(
+            path_value,
             artifact,
             manifest,
             artifacts_by_path,
