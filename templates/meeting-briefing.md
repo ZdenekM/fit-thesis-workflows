@@ -61,8 +61,9 @@ of the briefing ("Needs from you"), so the operator can supply them before the m
 ## Schedule
 
 <!-- The state against the student's own schedule and the supervisor's milestones from the
-reviewer profile (for example the semestral defence). Name a slip plainly; leave dates
-that are far away out. -->
+reviewer profile (for example the semestral defence; for a DP the semestral text is due in
+IS VUT a week before it, see `scripts/check-supervisor-ready`). Name a slip plainly; leave
+dates that are far away out. -->
 
 ## Questions for the Student
 

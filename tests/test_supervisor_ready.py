@@ -127,6 +127,39 @@ def test_supervisor_deadline_resolves_the_latest_configured_academic_year(
     assert "Recommended internal finish:" in output
 
 
+SEMESTRAL_ROW = {
+    "semestral_defence_from": "2027-01-11",
+    "semestral_credit_deadline": "2027-02-05",
+}
+
+
+def test_semestral_lines_put_the_dp_text_deadline_a_week_before_the_defence() -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-20"}, dt.date(2026, 12, 14)
+    )
+
+    assert "Semestral text due in IS VUT: 2027-01-13 (30 days left)" in lines
+    assert "Semestral defence not before: 2027-01-11 (28 days left)" in lines
+
+
+def test_semestral_lines_without_a_defence_date_state_the_dp_rule() -> None:
+    lines = supervisor_deadline.semestral_lines(SEMESTRAL_ROW, "DP", {}, dt.date(2026, 12, 14))
+
+    assert any(line.startswith("Semestral text due in IS VUT: at least 7 days before") for line in lines)
+
+
+def test_semestral_lines_for_bp_name_no_text_deadline() -> None:
+    lines = supervisor_deadline.semestral_lines(SEMESTRAL_ROW, "BP", {}, dt.date(2026, 12, 14))
+
+    assert lines
+    assert not any("text due" in line for line in lines)
+
+
+def test_semestral_lines_disappear_after_the_credit_deadline_or_without_config() -> None:
+    assert supervisor_deadline.semestral_lines(SEMESTRAL_ROW, "DP", {}, dt.date(2027, 2, 6)) == []
+    assert supervisor_deadline.semestral_lines({}, "DP", {}, dt.date(2026, 12, 14)) == []
+
+
 def test_supervisor_ready_chains_the_reading_pass_validator(monkeypatch, tmp_path: Path) -> None:
     """A malformed reading pass must fail the gate the feedback skills already run."""
     root = tmp_path / "repo"

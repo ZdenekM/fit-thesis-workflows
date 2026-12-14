@@ -6,6 +6,7 @@ Work type: BP / DP / unknown
 Academic year:
 Deadline mode: standard / deferred
 Deadline override:
+Semestral defence:
 Thesis language: auto
 Student feedback language: cs
 Reviewer profile: default
@@ -22,7 +23,10 @@ Important constraints:
 student takes the topic; see `docs/assignment-authoring.md`. `Working document` is
 the link to the student's shared working document (optional); an agent with a
 Google Drive connector fetches it from there, see
-`docs/optional-connectors.md`.
+`docs/optional-connectors.md`. `Semestral defence` is the ISO date of the
+student's committee defence of the semestral part (optional); for a DP it lets
+`scripts/check-supervisor-ready` compute the date the semestral text is due in
+IS VUT.
 
 ## Standing Context
 

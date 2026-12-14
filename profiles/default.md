@@ -47,6 +47,15 @@ Avoid:
   the local profile layer. A DP student submits a text of roughly half the
   final extent. Do not call missing thesis text a BP semestral risk unless the
   supervisor asks for text; for a DP it is one.
+- Semestral credit (FIT, ITT for BP, SEP for DP): both present their work
+  before a committee; the supervisor enters the points and the committee
+  proposal in Teacher (`Seznam zadání`, part `Obhajoba semestrální části
+  práce`) and then grants the credit, which is impossible without the
+  committee's evaluation. A DP student must submit the semestral text in IS
+  VUT at least a week before the defence, so the text milestone is the
+  defence date minus a week, not the defence itself. The year's earliest
+  defence date and the credit deadline live in `config/supervisor-deadlines.tsv`
+  and reach the agent through `scripts/check-supervisor-ready`.
 
 ## Supervisor Report Style
 

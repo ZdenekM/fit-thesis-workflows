@@ -112,6 +112,47 @@ def calibration(recommended: dt.date | None, official: dt.date | None, today: dt
     return "normal supervision window; broader structural feedback can still be useful"
 
 
+SEMESTRAL_TEXT_LEAD_DAYS = 7
+
+
+def semestral_lines(
+    row: dict[str, str],
+    work_type: str,
+    case_fields: dict[str, str],
+    today: dt.date,
+) -> list[str]:
+    """Context for the semestral part (ITT for BP, SEP for DP) until its credit deadline.
+
+    A DP student must submit the semestral text in IS VUT at least a week before the
+    committee defence, so the text milestone comes before the defence date itself.
+    """
+    credit_deadline = parse_date(row.get("semestral_credit_deadline", ""))
+    if credit_deadline is None or today > credit_deadline:
+        return []
+    defence_from = parse_date(row.get("semestral_defence_from", ""))
+    defence = parse_date(case_fields.get("semestral defence", ""))
+    lines = [f"Semestral credit deadline: {credit_deadline.isoformat()} ({days_label(credit_deadline, today)})"]
+    if defence_from:
+        lines.append(f"Semestral defence not before: {defence_from.isoformat()} ({days_label(defence_from, today)})")
+    if defence:
+        lines.append(f"Semestral defence: {defence.isoformat()} ({days_label(defence, today)})")
+    if work_type == "DP":
+        if defence:
+            text_due = defence - dt.timedelta(days=SEMESTRAL_TEXT_LEAD_DAYS)
+            lines.append(f"Semestral text due in IS VUT: {text_due.isoformat()} ({days_label(text_due, today)})")
+        else:
+            lines.append(
+                f"Semestral text due in IS VUT: at least {SEMESTRAL_TEXT_LEAD_DAYS} days before the committee "
+                "defence; record the defence date in case.md as Semestral defence to compute it."
+            )
+    else:
+        lines.append(
+            "Semestral defence form: set by the supervisor (and the ITT leader); the student presents "
+            "before a committee."
+        )
+    return lines
+
+
 def main(argv: list[str]) -> int:
     if len(argv) not in {2, 3} or argv[1] in {"-h", "--help"}:
         usage()
@@ -199,6 +240,8 @@ def main(argv: list[str]) -> int:
             print(f"Deferred window: {deferred_window}; exact deferred date is case-specific")
         print("Deferred mode requires a case-specific Deadline override before precise time calibration.")
     print(f"Calibration: {calibration(recommended, official, today)}")
+    for line in semestral_lines(row, work_type, case_fields, today):
+        print(line)
     if row.get("notes"):
         print(f"Notes: {row['notes']}")
     return 1 if missing_deferred_override else 0
