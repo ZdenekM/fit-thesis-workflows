@@ -1,8 +1,9 @@
 #:schema https://developers.openai.com/codex/config-schema.json
 # Repository-level Codex profile.
 # Keep thesis workflow delegation bounded so role-split reviews do not exhaust
-# RAM. Semantic thesis reviewer profiles explicitly pin high-quality
-# model/reasoning defaults in .codex/agents/.
+# RAM. Semantic thesis reviewer profiles explicitly pin the strongest
+# available model at high reasoning effort in .codex/agents/
+# (docs/agent-scheduling.md).
 
 [features]
 multi_agent = true
