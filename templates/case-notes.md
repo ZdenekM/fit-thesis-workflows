@@ -7,6 +7,7 @@ Academic year:
 Deadline mode: standard / deferred
 Deadline override:
 Semestral defence:
+Semestral credit earned:
 Thesis language: auto
 Student feedback language: cs
 Reviewer profile: default
@@ -27,7 +28,10 @@ Google Drive connector fetches it from there, see
 student's committee defence of the semestral part (optional); it depends on
 the committee the student is assigned to, so it is set per case; for a DP it lets
 `scripts/check-supervisor-ready` compute the date the semestral text is due in
-IS VUT.
+IS VUT. `Semestral credit earned` is the academic year (`YYYY/YYYY`) in which
+the student already passed the semestral part, typically the previous one;
+fill it only when the supervisor confirms it, and the deadline context then
+drops this year's semestral milestones.
 
 ## Standing Context
 

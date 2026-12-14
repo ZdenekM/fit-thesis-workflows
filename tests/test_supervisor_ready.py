@@ -1,6 +1,9 @@
 import datetime as dt
+import re
 import zipfile
 from pathlib import Path
+
+import pytest
 
 from thesis_review_workflow.cli import check_supervisor_ready, supervisor_deadline
 from thesis_review_workflow.commands import Step
@@ -127,10 +130,14 @@ def test_supervisor_deadline_resolves_the_latest_configured_academic_year(
     assert "Recommended internal finish:" in output
 
 
+CONFIG_PATH = Path(__file__).resolve().parents[1] / "config" / "supervisor-deadlines.tsv"
 SEMESTRAL_ROW = {
+    "academic_year": "2026/2027",
     "semestral_defence_from": "2027-01-11",
     "semestral_credit_deadline": "2027-02-05",
 }
+# The first academic year whose semestral schedule the config tracks; earlier rows stay empty.
+SEMESTRAL_TRACKED_FROM = "2026/2027"
 
 
 def test_semestral_lines_put_the_dp_text_deadline_a_week_before_the_defence() -> None:
@@ -160,30 +167,195 @@ def test_semestral_lines_warn_on_a_malformed_defence_date() -> None:
         SEMESTRAL_ROW, "DP", {"semestral defence": "20.1.2027"}, dt.date(2026, 12, 14)
     )
 
-    assert any(line.startswith("Warning: Semestral defence in case.md is not an ISO date") for line in lines)
+    assert any(line.startswith("Warning: Semestral defence in case.md is not a calendar date") for line in lines)
 
 
-def test_semestral_lines_warn_on_a_defence_outside_the_window() -> None:
+@pytest.mark.parametrize("value", ["2027-W03", "2027-W03-3", "20270120", "2027-020"])
+def test_semestral_lines_reject_a_defence_date_that_is_not_a_calendar_day(value: str) -> None:
+    """A week or ordinal date must not become a committee day the supervisor never gave."""
     lines = supervisor_deadline.semestral_lines(
-        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-05"}, dt.date(2026, 12, 14)
+        SEMESTRAL_ROW, "DP", {"semestral defence": value}, dt.date(2026, 12, 14)
+    )
+
+    assert any(line.startswith("Warning: Semestral defence in case.md is not a calendar date") for line in lines)
+    assert not any(line.startswith("Semestral defence:") for line in lines)
+    assert any(line.startswith("Semestral text due in IS VUT: at least 7 days before") for line in lines)
+
+
+@pytest.mark.parametrize("value", ["2027-01-05", "2027-02-28", "0001-01-01", "2026-08-31"])
+def test_semestral_lines_derive_no_text_date_from_a_defence_outside_the_window(value: str) -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": value}, dt.date(2026, 12, 14)
     )
 
     assert any(line.startswith("Warning: Semestral defence lies outside the configured window") for line in lines)
+    assert any(line.startswith("Semestral text due in IS VUT: at least 7 days before") for line in lines)
+    assert not any(re.match(r"Semestral text due in IS VUT: \d{4}-", line) for line in lines)
+
+
+def test_semestral_lines_bound_a_window_without_earliest_date_by_the_academic_year() -> None:
+    row = {"academic_year": "2026/2027", "semestral_credit_deadline": "2027-02-05"}
+
+    lines = supervisor_deadline.semestral_lines(row, "DP", {"semestral defence": "0001-01-01"}, dt.date(2026, 12, 14))
+
+    assert any("academic year start 2026-09-01 to 2027-02-05" in line for line in lines)
+    assert not any(re.match(r"Semestral text due in IS VUT: \d{4}-", line) for line in lines)
+
+
+def test_semestral_lines_accept_a_defence_on_either_edge_of_the_window() -> None:
+    first = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-11"}, dt.date(2026, 12, 14)
+    )
+    last = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-02-05"}, dt.date(2026, 12, 14)
+    )
+
+    assert "Semestral text due in IS VUT: 2027-01-04 (21 days left)" in first
+    assert "Semestral text due in IS VUT: 2027-01-29 (46 days left)" in last
+    assert not any(line.startswith("Warning:") for line in first + last)
+
+
+def test_semestral_lines_report_an_open_window_without_calling_it_a_missed_deadline() -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-20"}, dt.date(2027, 1, 13)
+    )
+
+    assert "Semestral defence not before: 2027-01-11 (2 days ago; the defence window is open)" in lines
+    assert not any("after deadline" in line for line in lines)
+
+
+def test_semestral_lines_drop_the_milestones_when_the_credit_was_earned_earlier() -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral credit earned": "2025/2026"}, dt.date(2026, 12, 14)
+    )
+
+    assert lines == [
+        "Semestral credit: earned in 2025/2026 (case.md); no semestral defence or text milestone "
+        "applies this academic year."
+    ]
+
+
+@pytest.mark.parametrize("value", ["2027/2028", "yes"])
+def test_semestral_lines_keep_the_milestones_for_an_unusable_earned_credit_value(value: str) -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral credit earned": value}, dt.date(2026, 12, 14)
+    )
+
+    assert lines[0].startswith("Warning: Semestral credit earned in case.md is not an academic year up to 2026/2027")
+    assert any(line.startswith("Semestral text due in IS VUT: at least 7 days before") for line in lines)
 
 
 def test_configured_semestral_dates_parse_and_precede_the_final_deadline() -> None:
-    config_path = Path(__file__).resolve().parents[1] / "config" / "supervisor-deadlines.tsv"
-    for row in supervisor_deadline.read_deadlines(config_path):
+    for row in supervisor_deadline.read_deadlines(CONFIG_PATH):
         label = f"{row.get('academic_year')} {row.get('work_type')}"
         for column in ("semestral_defence_from", "semestral_credit_deadline"):
             value = row.get(column, "")
-            assert not value or supervisor_deadline.parse_date(value), f"{label}: {column} must be an ISO date"
+            assert not value or supervisor_deadline.parse_calendar_date(value), f"{label}: {column} must be YYYY-MM-DD"
         defence_from = supervisor_deadline.parse_date(row.get("semestral_defence_from", ""))
         credit = supervisor_deadline.parse_date(row.get("semestral_credit_deadline", ""))
         if defence_from:
             assert credit and defence_from < credit, f"{label}: defence window must end at the credit deadline"
         if credit:
             assert credit < supervisor_deadline.parse_date(row["official_deadline"]), label
+
+
+def test_tracked_academic_years_configure_the_semestral_schedule_inside_the_year() -> None:
+    """Every row from the first tracked year on carries its semestral dates, and they fall in that year."""
+    tracked = [
+        row
+        for row in supervisor_deadline.read_deadlines(CONFIG_PATH)
+        if supervisor_deadline.normalize_academic_year(row["academic_year"]) >= SEMESTRAL_TRACKED_FROM
+    ]
+    assert {row["work_type"] for row in tracked} >= {"BP", "DP"}
+    for row in tracked:
+        label = f"{row['academic_year']} {row['work_type']}"
+        year_start = supervisor_deadline.academic_year_start(row)
+        assert year_start, label
+        year_end = dt.date(year_start.year + 1, 8, 31)
+        credit = supervisor_deadline.parse_date(row.get("semestral_credit_deadline", ""))
+        assert credit and year_start <= credit <= year_end, f"{label}: credit deadline missing or outside the year"
+        defence_from = supervisor_deadline.parse_date(row.get("semestral_defence_from", ""))
+        if row["work_type"] == "DP":
+            assert defence_from, f"{label}: DP needs the earliest SEP defence date"
+        if defence_from:
+            assert year_start <= defence_from, label
+
+
+def run_deadline_cli(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+    *,
+    academic_year: str,
+    work_type: str,
+    today: dt.date,
+    extra_case_fields: str = "",
+) -> str:
+    root = tmp_path / f"repo-{work_type}-{today.isoformat()}"
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "supervisor-deadlines.tsv").write_text(CONFIG_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    case_dir = root / "cases" / "case-a"
+    (case_dir / "rounds" / "round-a" / "notes").mkdir(parents=True)
+    (case_dir / "case.md").write_text(
+        f"Work type: {work_type}\nAcademic year: {academic_year}\nDeadline mode: standard\n{extra_case_fields}",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(supervisor_deadline, "repo_root", lambda: root)
+    monkeypatch.setenv("THESIS_TODAY", today.isoformat())
+
+    result = supervisor_deadline.main(["scripts/supervisor-deadline", "case-a", "round-a"])
+
+    output = capsys.readouterr().out
+    assert result == 0, output
+    return output
+
+
+def tracked_semestral_rows() -> list[dict[str, str]]:
+    return [
+        row
+        for row in supervisor_deadline.read_deadlines(CONFIG_PATH)
+        if row.get("semestral_credit_deadline")
+    ]
+
+
+def test_configured_rows_print_the_semestral_context_until_the_credit_deadline(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    rows = tracked_semestral_rows()
+    assert rows
+    for row in rows:
+        credit = supervisor_deadline.parse_date(row["semestral_credit_deadline"])
+        output = run_deadline_cli(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            academic_year=row["academic_year"],
+            work_type=row["work_type"],
+            today=credit,
+        )
+        assert f"Semestral credit deadline: {credit.isoformat()} (today)" in output
+        if row["work_type"] == "DP":
+            assert "Semestral text due in IS VUT: at least 7 days before" in output
+        if row.get("semestral_notes"):
+            assert f"Semestral notes: {row['semestral_notes']}" in output
+
+
+def test_configured_rows_print_no_semestral_context_after_the_credit_deadline(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    for row in tracked_semestral_rows():
+        credit = supervisor_deadline.parse_date(row["semestral_credit_deadline"])
+        output = run_deadline_cli(
+            tmp_path,
+            monkeypatch,
+            capsys,
+            academic_year=row["academic_year"],
+            work_type=row["work_type"],
+            today=credit + dt.timedelta(days=1),
+            extra_case_fields="Semestral defence: 2027-01-20\n",
+        )
+        assert "Semestral" not in output
+        assert "ITT" not in output and "SEP" not in output
 
 
 def test_semestral_lines_disappear_after_the_credit_deadline_or_without_config() -> None:

@@ -58,7 +58,9 @@ Avoid:
   on the committee the student is assigned to, so it is recorded per case
   (`Semestral defence:` in `case.md`), never assumed from another student. The year's earliest
   defence date and the credit deadline live in `config/supervisor-deadlines.tsv`
-  and reach the agent through `scripts/check-supervisor-ready`.
+  and reach the agent through `scripts/check-supervisor-ready`. A student who
+  passed the semestral part in an earlier academic year is recorded with
+  `Semestral credit earned:` in `case.md` and has no semestral milestone.
 
 ## Supervisor Report Style
 
