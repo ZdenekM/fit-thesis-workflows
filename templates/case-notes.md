@@ -31,7 +31,8 @@ the committee the student is assigned to, so it is set per case; for a DP it let
 IS VUT. `Semestral credit earned` is the academic year (`YYYY/YYYY`) in which
 the student already passed the semestral part, an earlier one than the case's;
 fill it only when the supervisor confirms it, and the deadline context then
-drops this year's semestral milestones.
+drops this year's semestral milestones (with a `Semestral defence` also
+recorded it warns and keeps them).
 
 ## Standing Context
 

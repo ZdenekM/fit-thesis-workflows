@@ -114,7 +114,7 @@ def calibration(recommended: dt.date | None, official: dt.date | None, today: dt
 
 SEMESTRAL_TEXT_LEAD_DAYS = 7
 CALENDAR_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-ACADEMIC_YEAR = re.compile(r"(\d{4})/(\d{4})")
+ACADEMIC_YEAR = re.compile(r"(20\d{2})/(20\d{2})")
 CONFIG_NAME = "config/supervisor-deadlines.tsv"
 
 
@@ -142,6 +142,11 @@ def academic_year_start(row: dict[str, str]) -> dt.date | None:
     return dt.date(int(academic_year[:4]), 9, 1) if academic_year else None
 
 
+def in_academic_year(row: dict[str, str], day: dt.date | None) -> bool:
+    start = academic_year_start(row)
+    return bool(day and start and start <= day < dt.date(start.year + 1, 9, 1))
+
+
 def earned_credit_lines(row: dict[str, str], case_fields: dict[str, str]) -> tuple[bool, list[str]]:
     """Whether case.md records the semestral credit as earned in an earlier year, and the lines to print."""
     value = case_fields.get("semestral credit earned", "")
@@ -149,21 +154,22 @@ def earned_credit_lines(row: dict[str, str], case_fields: dict[str, str]) -> tup
         return False, []
     case_year = parse_academic_year(row.get("academic_year", ""))
     earned_year = parse_academic_year(value)
-    if earned_year and (not case_year or earned_year < case_year):
-        lines = [
-            f"Semestral credit: earned in {earned_year} (case.md); no semestral defence or text "
-            "milestone applies this academic year."
+    if not (earned_year and case_year and earned_year < case_year):
+        return False, [
+            f"Warning: Semestral credit earned in case.md is not an academic year (YYYY/YYYY) before "
+            f"{case_year or 'the configured academic year'}: {value!a}; the milestones below assume the credit "
+            "is still outstanding."
         ]
-        defence_value = case_fields.get("semestral defence", "")
-        if defence_value:
-            lines.append(
-                f"Warning: case.md also records Semestral defence {defence_value!r}, which contradicts the "
-                "earned credit; confirm with the supervisor which one holds."
-            )
-        return True, lines
-    return False, [
-        f"Warning: Semestral credit earned in case.md is not an academic year (YYYY/YYYY) before "
-        f"{case_year or 'this one'}: {value!r}; the milestones below assume the credit is still outstanding."
+    defence_value = case_fields.get("semestral defence", "")
+    if defence_value:
+        return False, [
+            f"Warning: case.md records both Semestral credit earned {value!a} and Semestral defence "
+            f"{defence_value!a}; confirm with the supervisor which one holds. The milestones below assume the "
+            "credit is still outstanding."
+        ]
+    return True, [
+        f"Semestral credit: earned in {earned_year} (case.md); no semestral defence or text "
+        "milestone applies this academic year."
     ]
 
 
@@ -178,11 +184,14 @@ def defence_lines(
     lines: list[str] = []
     from_value = row.get("semestral_defence_from", "")
     window_start = parse_calendar_date(from_value)
-    opening_invalid = bool(from_value) and window_start is None
+    opening_invalid = bool(from_value) and not (
+        window_start and in_academic_year(row, window_start) and window_start < credit_deadline
+    )
     if opening_invalid:
+        window_start = None
         lines.append(
-            f"Warning: semestral_defence_from in {CONFIG_NAME} is not a calendar date in the form YYYY-MM-DD: "
-            f"{from_value!r}; fix it before relying on the defence window"
+            f"Warning: semestral_defence_from in {CONFIG_NAME} is not a YYYY-MM-DD date inside the academic year "
+            f"and before the credit deadline: {from_value!a}; fix it before relying on the defence window"
             + ("; no semestral text date is derived until then." if work_type == "DP" else ".")
         )
     elif window_start:
@@ -195,7 +204,7 @@ def defence_lines(
     if defence_value and defence is None:
         lines.append(
             f"Warning: Semestral defence in case.md is not a calendar date in the form YYYY-MM-DD: "
-            f"{defence_value!r}; fix it before relying on the dates below."
+            f"{defence_value!a}; fix it before relying on the dates below."
         )
     if defence is None:
         return lines, None
@@ -204,6 +213,8 @@ def defence_lines(
     if (lower_bound and defence < lower_bound) or defence > credit_deadline:
         if window_start:
             bound_label = window_start.isoformat()
+        elif opening_invalid:
+            bound_label = f"malformed opening {from_value!a}"
         elif lower_bound:
             bound_label = f"academic year start {lower_bound.isoformat()}"
         else:
@@ -235,10 +246,11 @@ def semestral_lines(
     """
     credit_value = row.get("semestral_credit_deadline", "")
     credit_deadline = parse_calendar_date(credit_value)
-    if credit_value and credit_deadline is None:
+    if credit_value and not in_academic_year(row, credit_deadline):
         return [
-            f"Warning: semestral_credit_deadline in {CONFIG_NAME} is not a calendar date in the form YYYY-MM-DD: "
-            f"{credit_value!r}; no semestral context is printed until it is fixed."
+            f"Warning: semestral_credit_deadline in {CONFIG_NAME} is not a YYYY-MM-DD date inside the academic "
+            f"year {row.get('academic_year', '')!a}: {credit_value!a}; no semestral context is printed until it "
+            "is fixed."
         ]
     if credit_deadline is None or today > credit_deadline:
         return []
@@ -256,9 +268,14 @@ def semestral_lines(
                 f"Semestral text due in IS VUT: {text_due.isoformat()} ({days_label(text_due, today, past=past)})"
             )
         else:
+            todo = (
+                "fix the date or window flagged above"
+                if case_fields.get("semestral defence")
+                else "record a defence date inside the window in case.md as Semestral defence"
+            )
             lines.append(
                 f"Semestral text due in IS VUT: at least {SEMESTRAL_TEXT_LEAD_DAYS} days before the committee "
-                "defence; record a defence date inside the window in case.md as Semestral defence to compute it."
+                f"defence; {todo} to compute it."
             )
     else:
         lines.append(
@@ -332,7 +349,7 @@ def main(argv: list[str]) -> int:
     if override_value and deadline_override is None:
         warnings.append(
             f"Warning: Deadline override in case.md is not a calendar date in the form YYYY-MM-DD: "
-            f"{override_value!r}; it is ignored until it is fixed."
+            f"{override_value!a}; it is ignored until it is fixed."
         )
     today: dt.date | None = None
     for label, value in (
@@ -341,7 +358,7 @@ def main(argv: list[str]) -> int:
     ):
         parsed = parse_calendar_date(value)
         if value and parsed is None:
-            warnings.append(f"Warning: {label} is not a calendar date in the form YYYY-MM-DD: {value!r}; it is ignored.")
+            warnings.append(f"Warning: {label} is not a calendar date in the form YYYY-MM-DD: {value!a}; it is ignored.")
         today = today or parsed
     today = today or dt.date.today()
     deadline_mode_normalized = deadline_mode.lower()
