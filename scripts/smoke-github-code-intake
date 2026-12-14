@@ -406,6 +406,14 @@ expect_success \
 round_dir="$repo_root/cases/$case_id/rounds/round-a"
 expect_file_contains "repo mode output" "$round_dir/outputs/github_code_intake.md" "standalone_repo"
 expect_file_contains "repo metadata saved" "$round_dir/inputs/github/repos/owner__project/repo.meta.json" "Smoke repository"
+expect_failure_contains \
+  "one --commit for several repositories is refused" \
+  "exactly one --repo" \
+  "$repo_root/scripts/import-github-code" "$case_id" \
+  --repo owner/project \
+  --repo owner/tests \
+  --commit 1111111 \
+  --no-checkout
 
 checkout_src="$fakebin/project-work"
 checkout_bare="$fakebin/project.git"
@@ -443,5 +451,45 @@ expect_file_contains "checkout head sha recorded" "$round_dir/work/github-intake
 expect_file_contains "checkout inventory" "$round_dir/work/github-intake/owner__project__pr-123.inventory.md" "tests/test_feature.py"
 expect_file_contains "checkout snapshot records head" "$round_dir/work/github-intake/snapshot-manifest.json" "$SMOKE_HEAD_SHA"
 expect_file_contains "checkout snapshot records path hash" "$round_dir/work/github-intake/snapshot-manifest.json" "checkout_paths"
+
+# Two standalone repositories, each pinned to a commit that is not its default-branch head.
+project_pin="$SMOKE_HEAD_SHA"
+printf '%s\n' "print('later')" >"$checkout_src/src/later.py"
+git -C "$checkout_src" add src/later.py
+git -C "$checkout_src" commit -m "later" >/dev/null
+git -C "$checkout_src" push "$checkout_bare" "HEAD:refs/heads/$(git -C "$checkout_src" symbolic-ref --short HEAD)" >/dev/null 2>&1
+tests_src="$fakebin/tests-work"
+tests_bare="$fakebin/tests.git"
+git init "$tests_src" >/dev/null
+git -C "$tests_src" config user.email "smoke@example.com"
+git -C "$tests_src" config user.name "Smoke"
+printf '%s\n' "scenario: first" >"$tests_src/config.yml"
+git -C "$tests_src" add config.yml
+git -C "$tests_src" commit -m "first" >/dev/null
+tests_pin="$(git -C "$tests_src" rev-parse HEAD)"
+printf '%s\n' "scenario: second" >"$tests_src/config.yml"
+git -C "$tests_src" commit -am "second" >/dev/null
+git clone --bare "$tests_src" "$tests_bare" >/dev/null 2>&1
+printf '[url "file://%s"]\n  insteadOf = https://github.com/owner/tests.git\n' "$tests_bare" >>"$fakebin/gitconfig"
+
+case_id="${case_prefix}_two_pinned_repos"
+make_case "$case_id"
+expect_success \
+  "two repositories pinned to their own commits" \
+  "$repo_root/scripts/import-github-code" "$case_id" \
+  --repo "owner/project@${project_pin:0:12}" \
+  --repo "https://github.com/owner/tests@$tests_pin"
+round_dir="$repo_root/cases/$case_id/rounds/round-a"
+expect_file_contains "project checkout at its pin" "$round_dir/work/github-intake/owner__project__standalone.checkout-sha.txt" "$project_pin"
+expect_file_contains "tests checkout at its pin" "$round_dir/work/github-intake/owner__tests__standalone.checkout-sha.txt" "$tests_pin"
+expect_file_contains "tests checkout holds the pinned content" "$round_dir/work/code/owner__tests__standalone/config.yml" "scenario: first"
+expect_path_absent "project checkout predates the later commit" "$round_dir/work/code/owner__project__standalone/src/later.py"
+expect_file_contains "tests pin read in the generated manifest" "$round_dir/inputs/github/code-manifest.generated.yml" "checkout_sha: \"$tests_pin\""
+expect_file_contains "project pin read in the generated manifest" "$round_dir/inputs/github/code-manifest.generated.yml" "checkout_sha: \"$project_pin\""
+expect_file_contains "no limitation recorded" "$round_dir/outputs/github_code_intake.md" "No intake limitations recorded by the helper."
+if grep -q "live ref" "$round_dir/outputs/github_code_intake.md"; then
+  echo "Pinned repositories must not carry a live-ref limitation" >&2
+  exit 1
+fi
 
 echo "GitHub code intake smoke passed"

@@ -13,9 +13,11 @@ from thesis_review_workflow.github_intake import (
     commit_authors,
     file_category,
     format_ref,
+    is_commit_sha,
     normalize_file_list,
     parse_pr_url,
     parse_repo,
+    parse_repo_spec,
     pr_slug,
     pr_summary_markdown,
     repo_slug,
@@ -37,6 +39,27 @@ def test_parse_repo_and_pr_url_accept_supported_github_shapes() -> None:
     assert parse_repo("git@github.com:owner/repo.git") == ("owner", "repo")
     assert parse_pr_url("https://github.com/owner/repo/pull/42/files") == ("owner", "repo", 42)
     assert "Unsupported GitHub PR URL" in str(capture_value_error(parse_pr_url, "https://example.com/pull/1"))
+
+
+def test_parse_repo_spec_reads_an_optional_revision_pin_after_the_repository() -> None:
+    assert parse_repo_spec("owner/repo") == ("owner", "repo", None)
+    assert parse_repo_spec("owner/repo@abc1234") == ("owner", "repo", "abc1234")
+    assert parse_repo_spec("https://github.com/owner/repo.git@feature/x") == ("owner", "repo", "feature/x")
+    # The `@` of the scp-like prefix is not a pin; one after the repository is.
+    assert parse_repo_spec("git@github.com:owner/repo.git") == ("owner", "repo", None)
+    assert parse_repo_spec("git@github.com:owner/repo.git@v1.0") == ("owner", "repo", "v1.0")
+    # A revision git would read as an option, or an empty one, is no pin and no repository.
+    for value in ("owner/repo@-x", "owner/repo@"):
+        assert "Unsupported GitHub repository value" in str(capture_value_error(parse_repo_spec, value))
+
+
+def test_is_commit_sha_accepts_abbreviated_and_full_hex_only() -> None:
+    assert is_commit_sha("abc1234")
+    assert is_commit_sha("A" * 40)
+    assert is_commit_sha("0" * 64)
+    assert not is_commit_sha("abc123")
+    assert not is_commit_sha("main")
+    assert not is_commit_sha("0" * 65)
 
 
 def test_slugs_and_refs_are_stable_for_paths_and_markdown() -> None:
@@ -375,3 +398,145 @@ def test_remove_tree_removes_read_only_git_objects(tmp_path: Path, monkeypatch) 
 
     assert refused
     assert not (tmp_path / "clone").exists()
+
+
+SHA_CODE = "1" * 40
+SHA_TESTS = "2" * 40
+
+
+def test_each_repo_carries_its_own_pin_and_the_single_repo_flags_still_work() -> None:
+    from thesis_review_workflow.cli import import_github_code
+
+    args = import_github_code.parse_args(
+        ["case-a", "--repo", f"owner/code@{SHA_CODE[:12]}", "--repo", "https://github.com/owner/tests@v2"]
+    )
+    assert [(spec.canonical, spec.commit, spec.ref) for spec in args.repo_specs] == [
+        ("owner/code", SHA_CODE[:12], None),
+        ("owner/tests", None, "v2"),
+    ]
+    single = import_github_code.parse_args(["case-a", "--repo", "owner/code", "--commit", SHA_CODE])
+    assert [(spec.commit, spec.ref) for spec in single.repo_specs] == [(SHA_CODE, None)]
+    single = import_github_code.parse_args(["case-a", "--repo", "owner/code", "--ref", "main"])
+    assert [(spec.commit, spec.ref) for spec in single.repo_specs] == [(None, "main")]
+    scp = import_github_code.parse_args(["case-a", "--repo", "git@github.com:owner/code.git@release/1"])
+    assert [(spec.canonical, spec.commit, spec.ref) for spec in scp.repo_specs] == [("owner/code", None, "release/1")]
+
+
+def test_a_revision_given_twice_or_for_several_repos_at_once_is_refused(capsys) -> None:
+    from thesis_review_workflow.cli import import_github_code
+
+    cases = {
+        "exactly one --repo": ["--repo", "owner/code", "--repo", "owner/tests", "--commit", SHA_CODE],
+        "already names its revision": ["--repo", f"owner/code@{SHA_CODE}", "--commit", SHA_CODE],
+        "either --ref or --commit": ["--repo", "owner/code", "--ref", "main", "--commit", SHA_CODE],
+        "commit SHA": ["--repo", "owner/code", "--commit", "main"],
+        "more than once": ["--repo", f"owner/code@{SHA_CODE}", "--repo", "Owner/Code@main"],
+        "branch or tag name": ["--repo", "owner/code", "--ref=-x"],
+    }
+    for message, argv in cases.items():
+        try:
+            import_github_code.parse_args(["case-a", *argv])
+        except SystemExit as raised:
+            assert raised.code == 2
+        else:
+            raise AssertionError(f"accepted {argv}")
+        assert message in capsys.readouterr().err
+
+
+def fake_git_run(revisions: dict[str, str]):
+    """A `run` stand-in whose checkouts resolve a requested revision through `revisions`."""
+    from thesis_review_workflow.cli import import_github_code
+
+    checked_out: dict[str, str] = {}
+
+    def fake_run(args: list[str], **kwargs: object):
+        stdout = ""
+        if args[:3] == ["gh", "repo", "view"]:
+            stdout = "{}"
+        elif "clone" in args:
+            target = Path(args[-1])
+            target.mkdir(parents=True)
+            (target / "main.py").write_text("x = 1\n", encoding="utf-8")
+        elif "checkout" in args:
+            checked_out[args[args.index("-C") + 1]] = revisions[args[-1]]
+        elif args[-2:] == ["rev-parse", "HEAD"]:
+            stdout = checked_out.get(args[args.index("-C") + 1], "f" * 40) + "\n"
+        return import_github_code.CommandResult(args=args, returncode=0, stdout=stdout, stderr="")
+
+    return fake_run
+
+
+def test_two_repositories_pinned_to_their_own_commits_in_one_intake(tmp_path: Path, monkeypatch) -> None:
+    """Code and stored test configurations in two repositories, each read at its own commit."""
+    from thesis_review_workflow.cli import import_github_code
+
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    round_dir.mkdir(parents=True)
+    monkeypatch.setattr(import_github_code, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(import_github_code, "summarize_toolchain", lambda ctx: {"gh": "fixture"})
+    monkeypatch.setattr(import_github_code, "command_available", lambda name: True)
+    monkeypatch.setattr(import_github_code, "run", fake_git_run({SHA_CODE[:12]: SHA_CODE, SHA_TESTS: SHA_TESTS}))
+
+    argv = ["case-a", "round-a", "--repo", f"owner/code@{SHA_CODE[:12]}", "--repo", f"owner/tests@{SHA_TESTS}"]
+    assert import_github_code.main(argv) == 0
+
+    snapshot = json.loads((round_dir / "work/github-intake/snapshot-manifest.json").read_text(encoding="utf-8"))
+    assert [(row["repo"], row["ref"], row["head_sha"], row["notes"]) for row in snapshot["repositories"]] == [
+        ("owner/code", SHA_CODE[:12], SHA_CODE, "pinned commit checkout"),
+        ("owner/tests", SHA_TESTS, SHA_TESTS, "pinned commit checkout"),
+    ]
+    output = (round_dir / "outputs/github_code_intake.md").read_text(encoding="utf-8")
+    assert "live ref" not in output
+    assert "No intake limitations recorded by the helper." in output
+    manifest = (round_dir / "inputs/github/code-manifest.generated.yml").read_text(encoding="utf-8")
+    assert (
+        "  - repo: owner/code\n    url: https://github.com/owner/code\n"
+        f'    requested_commit: "{SHA_CODE[:12]}"\n    checkout_sha: "{SHA_CODE}"\n'
+    ) in manifest
+    assert f'    requested_commit: "{SHA_TESTS}"\n    checkout_sha: "{SHA_TESTS}"\n' in manifest
+    for name, sha in (("owner__code", SHA_CODE), ("owner__tests", SHA_TESTS)):
+        sha_file = round_dir / f"work/github-intake/{name}__standalone.checkout-sha.txt"
+        assert sha_file.read_text(encoding="utf-8") == sha + "\n"
+
+
+def test_a_commit_that_resolves_to_another_revision_leaves_no_pinned_checkout(tmp_path: Path, monkeypatch) -> None:
+    """A tag spelled like the SHA wins git's lookup; recording it as the pinned commit would be false."""
+    from thesis_review_workflow.cli import import_github_code
+
+    round_dir = tmp_path / "cases" / "case-a" / "rounds" / "round-a"
+    round_dir.mkdir(parents=True)
+    monkeypatch.setattr(import_github_code, "command_available", lambda name: True)
+    monkeypatch.setattr(import_github_code, "run", fake_git_run({"abc1234": SHA_TESTS}))
+    ctx = make_import_context(tmp_path, round_dir)
+
+    status, note = import_github_code.checkout_repo(ctx, "owner", "code", None, "abc1234")
+
+    assert (status, note) == ("unavailable", "checkout failed: requested commit not resolved")
+    assert not (round_dir / "work" / "code" / "owner__code__standalone").exists()
+    assert ctx.workspaces == []
+    assert any("abc1234" in item and SHA_TESTS in item for item in ctx.limitations)
+
+
+def test_a_live_ref_or_an_unresolved_pin_is_never_recorded_as_the_commit_read(tmp_path: Path, monkeypatch) -> None:
+    """A branch pin keeps its limitation; a pin whose checkout failed leaves no checkout SHA."""
+    from thesis_review_workflow.cli import import_github_code
+
+    round_dir = tmp_path / "cases/case-a/rounds/round-a"
+    round_dir.mkdir(parents=True)
+    monkeypatch.setattr(import_github_code, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(import_github_code, "summarize_toolchain", lambda ctx: {"gh": "fixture"})
+    monkeypatch.setattr(import_github_code, "command_available", lambda name: True)
+    # `0000123` names a tag that points elsewhere; `x#1` is a branch.
+    monkeypatch.setattr(import_github_code, "run", fake_git_run({"0000123": SHA_TESTS, "x#1": SHA_CODE}))
+
+    assert (
+        import_github_code.main(["case-a", "round-a", "--repo", "owner/code@x#1", "--repo", "owner/tests@0000123"]) == 0
+    )
+
+    manifest = (round_dir / "inputs/github/code-manifest.generated.yml").read_text(encoding="utf-8")
+    assert f'    requested_ref: "x#1"\n    checkout_sha: "{SHA_CODE}"\n' in manifest
+    tests_entry = manifest.split("  - repo: owner/tests\n", 1)[1].split("pull_requests:", 1)[0]
+    assert tests_entry == '    url: https://github.com/owner/tests\n    requested_commit: "0000123"\n'
+    output = (round_dir / "outputs/github_code_intake.md").read_text(encoding="utf-8")
+    assert "`owner/code` was imported from a live ref, not a pinned commit SHA." in output
+    assert "Requested commit `0000123` in `owner/tests` resolved to" in output

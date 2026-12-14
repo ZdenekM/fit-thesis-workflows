@@ -10,6 +10,14 @@ from typing import Any
 GITHUB_REPO_RE = re.compile(
     r"^(?:https://github\.com/|git@github\.com:)?" r"(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+?)(?:\.git)?/?$"
 )
+# `<repository>@<revision>`: the revision is everything after the last `@` and may hold `/`
+# (a branch such as `feature/x`) but none of the characters git forbids in a ref name, and it
+# never starts with `-`, which git would read as an option. The `:` exclusion keeps the `@` of
+# the `git@github.com:` prefix from reading as a pin.
+REVISION_PATTERN = r"[^@\s:~^?*\[\\-][^@\s:~^?*\[\\]*"
+REVISION_RE = re.compile(rf"^{REVISION_PATTERN}$")
+GITHUB_REPO_REVISION_RE = re.compile(rf"^(?P<repo>.+)@(?P<revision>{REVISION_PATTERN})$")
+COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
 GITHUB_PR_RE = re.compile(
     r"^https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/"
     r"(?P<repo>[A-Za-z0-9_.-]+)/pull/(?P<number>[0-9]+)(?:[/?#].*)?$"
@@ -47,6 +55,31 @@ def parse_repo(value: str) -> tuple[str, str]:
     if not match:
         raise GitHubValueError(f"Unsupported GitHub repository value: {value}")
     return match.group("owner"), match.group("repo")
+
+
+def parse_repo_spec(value: str) -> tuple[str, str, str | None]:
+    """Split a repository value with an optional `@<revision>` pin into owner, repo and revision.
+
+    `owner/repo@<sha>`, `https://github.com/owner/repo@<branch>` and the `git@github.com:` form
+    with a trailing `@<revision>` all carry a pin; a value without one returns `None`.
+    """
+    text = value.strip()
+    match = GITHUB_REPO_REVISION_RE.match(text)
+    if match and GITHUB_REPO_RE.match(match.group("repo")):
+        owner, repo = parse_repo(match.group("repo"))
+        return owner, repo, match.group("revision")
+    owner, repo = parse_repo(text)
+    return owner, repo, None
+
+
+def is_revision(value: str) -> bool:
+    """Whether a value can name a git revision without reading as an option or a range."""
+    return bool(REVISION_RE.fullmatch(value))
+
+
+def is_commit_sha(value: str) -> bool:
+    """Whether a revision is written as a full or abbreviated commit SHA (7-64 hex characters)."""
+    return bool(COMMIT_SHA_RE.fullmatch(value))
 
 
 def parse_pr_url(value: str) -> tuple[str, str, int]:

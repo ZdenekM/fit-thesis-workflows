@@ -146,6 +146,8 @@ nebo se nepřijme typované omezení se scope `github_intake`, wave gate i close
 round zablokují. Na deklaraci se proto nesahá u pozdního roundu, kde je
 odevzdaný archiv autoritativní. Živý ref je navíc pohyblivý cíl, ne odevzdaný
 artefakt - `import-github-code` si vybraný ref zaznamená a nese k tomu omezení.
+Omezení odpadá jen u commitu: `--commit <sha>` pro jeden repozitář, nebo
+`--repo OWNER/REPO@SHA` pro každý z více repozitářů v jednom běhu.
 
 `case-doctor` deklaraci ukazuje v sekci Code Evidence a hlásí, dokud chybí
 `outputs/github_code_intake.md`. Samotný `prepare-code-workspace` kód z

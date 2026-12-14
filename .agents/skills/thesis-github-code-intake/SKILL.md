@@ -90,11 +90,37 @@ Typical user-provided inputs:
    ```bash
    scripts/import-github-code <case-id> [round-id] \
      --repo https://github.com/<owner>/<repo> \
-     --ref <branch-or-tag>
+     --commit <sha>
    ```
 
-   Prefer a pinned commit SHA for final/opponent review. If a live branch is
-   imported, keep that reproducibility caveat visible.
+   Prefer a pinned commit SHA whenever the review must name the exact commit
+   read (supervisor feedback, final/opponent review). `--ref <branch-or-tag>`
+   instead imports a live ref and records that reproducibility limitation; keep
+   it visible.
+
+   When the student's work spans several repositories (for example code in one
+   and stored test configurations in another), import them in one run and pin
+   each to its own revision with `OWNER/REPO@REV` (the URL forms take `@REV`
+   too):
+
+   ```bash
+   scripts/import-github-code <case-id> [round-id] \
+     --repo <owner>/<code-repo>@<sha> \
+     --repo <owner>/<tests-repo>@<sha>
+   ```
+
+   A hexadecimal `REV` of 7-64 characters is a commit: the checkout is kept
+   only if its `HEAD` matches it, so a tag or branch spelled like the SHA is
+   recorded as a limitation, not as the pinned commit (a tag or branch with a
+   hexadecimal name needs the single-repository `--ref`). Any other `REV` is a
+   branch or tag, with the live-ref limitation. The generated
+   `inputs/github/code-manifest.generated.yml` names each repository's
+   `requested_commit` or `requested_ref`, and its `checkout_sha` only when the
+   checkout holds that revision. `--ref` and `--commit` are the
+   single-repository shorthand; with several `--repo` values the helper refuses
+   them, because one revision cannot be right for every repository. A second
+   run for another repository would collide with the first intake, so name all
+   of the round's repositories in one run.
 
    A private repository needs only `gh auth login` with an account that can
    read it: when `gh auth status --hostname github.com` succeeds, the import

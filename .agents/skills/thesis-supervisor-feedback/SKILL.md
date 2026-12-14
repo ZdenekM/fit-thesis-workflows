@@ -57,7 +57,7 @@ meeting belongs to the same round.
 - Bring in what the student has: the working document through `scripts/import-working-doc`
   (fetched through a Drive connector when one is available, after checking whether it
   changed since the last import); a shared repository as `thesis-github-code-intake`
-  describes, pinned with `--commit` and named under "Materials read"; other artifacts as the
+  describes, pinned with `--commit` (each of several repositories as `--repo OWNER/REPO@SHA`, in one run) and named under "Materials read"; other artifacts as the
   operator shares them (`docs/optional-connectors.md` covers Figma and the browser fallback).
   Name the exact import and repository commit read in the briefing. Read the extract's comments and the change report.
 - Take what was agreed last time from the previous round's `## Operator Clarifications` in

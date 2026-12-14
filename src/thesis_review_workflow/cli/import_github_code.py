@@ -24,12 +24,14 @@ from thesis_review_workflow.github_intake import (
     comments_to_markdown,
     file_category,
     format_ref_plain,
+    is_commit_sha,
+    is_revision,
     load_json_text,
     normalize_file_list,
 )
 from thesis_review_workflow.github_intake import parse_pr_url as parse_pr_url_core
 from thesis_review_workflow.github_intake import parse_repo as parse_repo_core
-from thesis_review_workflow.github_intake import pr_slug, pr_summary_markdown, repo_slug
+from thesis_review_workflow.github_intake import parse_repo_spec, pr_slug, pr_summary_markdown, repo_slug
 from thesis_review_workflow.paths import rel_round as format_rel_round
 from thesis_review_workflow.review_manifest import GITHUB_INTAKE_REGISTRATION_REL, REGISTRATION_SIDECAR_SCHEMA
 
@@ -114,6 +116,28 @@ class CommandResult:
     returncode: int
     stdout: str
     stderr: str
+
+
+@dataclass(frozen=True)
+class RepoSpec:
+    """One requested standalone repository and the revision to check out.
+
+    `value` is the operator's argument as given; `commit` and `ref` are mutually exclusive.
+    """
+
+    value: str
+    owner: str
+    name: str
+    ref: str | None = None
+    commit: str | None = None
+
+    @property
+    def canonical(self) -> str:
+        return f"{self.owner}/{self.name}"
+
+    @property
+    def slug(self) -> str:
+        return repo_slug(self.owner, self.name)
 
 
 @dataclass
@@ -775,13 +799,12 @@ def checkout_pr(ctx: ImportContext, owner: str, repo_name: str, number: int, met
     return "head checkout prepared"
 
 
-def import_repo(ctx: ImportContext, repo_value: str, ref: str | None, commit: str | None) -> None:
-    owner, repo_name = parse_repo(repo_value)
-    slug = repo_slug(owner, repo_name)
-    repo_dir = ctx.round_dir / "inputs" / "github" / "repos" / slug
+def import_repo(ctx: ImportContext, spec: RepoSpec) -> None:
+    owner, repo_name, ref, commit = spec.owner, spec.name, spec.ref, spec.commit
+    repo_dir = ctx.round_dir / "inputs" / "github" / "repos" / spec.slug
     ensure_clean_target(repo_dir, refresh=ctx.refresh, kind="repository evidence directory")
     repo_dir.mkdir(parents=True, exist_ok=True)
-    canonical = f"{owner}/{repo_name}"
+    canonical = spec.canonical
     write_command_stdout(
         ctx,
         repo_dir / "repo.meta.json",
@@ -849,6 +872,15 @@ def checkout_repo(
             ctx.limitations.append(f"Could not checkout requested ref `{requested}` in `{owner}/{repo_name}`.")
             return "unavailable", "checkout failed: requested ref"
     sha = run(["git", "-C", str(work_dir), "rev-parse", "HEAD"], allow_failure=True).stdout.strip()
+    if commit and not sha.lower().startswith(commit.lower()):
+        # A tag or branch spelled like the SHA wins over the commit in git's lookup; the checkout
+        # then holds another revision than the one the intake would record as pinned.
+        remove_tree(work_dir)
+        ctx.limitations.append(
+            f"Requested commit `{commit}` in `{owner}/{repo_name}` resolved to `{sha or 'unknown'}`; "
+            "the checkout was removed. A tag or branch with a hexadecimal name needs the single-repository --ref."
+        )
+        return "unavailable", "checkout failed: requested commit not resolved"
     intake_dir = ctx.round_dir / "work" / "github-intake"
     intake_dir.mkdir(parents=True, exist_ok=True)
     write_text(ctx, intake_dir / f"{slug}.checkout-sha.txt", sha + "\n", "Standalone repository checkout SHA")
@@ -1114,7 +1146,7 @@ def write_github_snapshot_manifest(
     )
 
 
-def write_generated_manifest(ctx: ImportContext, repos: list[str], pr_urls: list[str], mode: str) -> None:
+def write_generated_manifest(ctx: ImportContext, specs: list[RepoSpec], pr_urls: list[str], mode: str) -> None:
     manifest = ctx.round_dir / "inputs" / "github" / "code-manifest.generated.yml"
     lines = [
         f"code_submission_mode: {mode}",
@@ -1123,11 +1155,18 @@ def write_generated_manifest(ctx: ImportContext, repos: list[str], pr_urls: list
         f"  declared_role: {ctx.expected_scope or 'unknown'}",
         "repositories:",
     ]
-    if repos:
-        for repo in repos:
-            lines.extend(
-                ["  - repo: " + "/".join(parse_repo(repo)), f"    url: https://github.com/{'/'.join(parse_repo(repo))}"]
-            )
+    checkout_shas = {row["repo"]: row.get("head_sha", "") for row in ctx.repo_rows}
+    if specs:
+        for spec in specs:
+            lines.extend([f"  - repo: {spec.canonical}", f"    url: https://github.com/{spec.canonical}"])
+            # JSON strings are YAML scalars: a revision such as `0000123` or `x#1` stays a string.
+            if spec.commit:
+                lines.append(f"    requested_commit: {json.dumps(spec.commit)}")
+            elif spec.ref:
+                lines.append(f"    requested_ref: {json.dumps(spec.ref)}")
+            # Only a checkout that holds the requested revision records the commit read.
+            if checkout_shas.get(spec.canonical):
+                lines.append(f"    checkout_sha: {json.dumps(checkout_shas[spec.canonical])}")
     else:
         lines.append("  []")
     lines.append("pull_requests:")
@@ -1140,7 +1179,7 @@ def write_generated_manifest(ctx: ImportContext, repos: list[str], pr_urls: list
     write_text(ctx, manifest, "\n".join(lines), "Generated GitHub intake manifest")
 
 
-def preflight_all_targets(ctx: ImportContext, repos: list[str], pr_urls: list[str]) -> None:
+def preflight_all_targets(ctx: ImportContext, specs: list[RepoSpec], pr_urls: list[str]) -> None:
     if not ctx.refresh:
         ensure_clean_target(
             ctx.round_dir / GITHUB_INTAKE_REGISTRATION_REL, refresh=False, kind="GitHub intake registration"
@@ -1154,20 +1193,11 @@ def preflight_all_targets(ctx: ImportContext, repos: list[str], pr_urls: list[st
         (ctx.round_dir / "outputs" / "github_code_intake.md", "GitHub intake output"),
     ]
     targets.extend((item.path, "PR discovery evidence") for item in ctx.pending_writes)
-    for repo_value in repos:
-        owner, repo_name = parse_repo(repo_value)
-        targets.append(
-            (
-                ctx.round_dir / "inputs" / "github" / "repos" / repo_slug(owner, repo_name),
-                "repository evidence directory",
-            )
-        )
+    for spec in specs:
+        targets.append((ctx.round_dir / "inputs" / "github" / "repos" / spec.slug, "repository evidence directory"))
         if not ctx.no_checkout:
             targets.append(
-                (
-                    ctx.round_dir / "work" / "code" / f"{repo_slug(owner, repo_name)}__standalone",
-                    "repository checkout directory",
-                )
+                (ctx.round_dir / "work" / "code" / f"{spec.slug}__standalone", "repository checkout directory")
             )
     for url in pr_urls:
         owner, repo_name, number = parse_pr_url(url)
@@ -1315,14 +1345,22 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description="Import read-only GitHub repo/PR evidence into an ignored thesis round workspace.",
         usage=(
             "scripts/import-github-code CASE_ID [ROUND_ID] "
-            "[--pr-url URL ...] [--repo OWNER/REPO] [--discover-prs OWNER/REPO --author LOGIN]"
+            "[--pr-url URL ...] [--repo OWNER/REPO[@REV] ...] [--discover-prs OWNER/REPO --author LOGIN]"
         ),
     )
     parser.add_argument("positionals", nargs="*", help="CASE_ID and optional ROUND_ID")
     parser.add_argument("--pr-url", action="append", default=[], help="GitHub pull request URL to import")
-    parser.add_argument("--repo", action="append", default=[], help="GitHub repository URL or OWNER/REPO")
-    parser.add_argument("--ref", help="Branch or tag for standalone repository import")
-    parser.add_argument("--commit", help="Exact commit SHA for standalone repository import")
+    parser.add_argument(
+        "--repo",
+        action="append",
+        default=[],
+        help=(
+            "GitHub repository URL or OWNER/REPO, optionally pinned as OWNER/REPO@REV; "
+            "a hex REV of 7-64 characters is a commit, any other REV a branch or tag"
+        ),
+    )
+    parser.add_argument("--ref", help="Branch or tag for a single --repo without its own @REV")
+    parser.add_argument("--commit", help="Commit SHA for a single --repo without its own @REV")
     parser.add_argument("--student-login", help="Student GitHub login for attribution context")
     parser.add_argument("--expected-scope", help="Short human note about expected thesis-relevant contribution scope")
     parser.add_argument("--discover-prs", action="append", default=[], help="Discover PRs by author in OWNER/REPO")
@@ -1346,7 +1384,47 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     for label, value in [("--student-login", args.student_login), ("--author", args.author)]:
         if value and not GITHUB_LOGIN_RE.fullmatch(value):
             parser.error(f"{label} must look like a GitHub login")
+    args.repo_specs = resolve_repo_specs(parser, args)
     return args
+
+
+def resolve_repo_specs(parser: argparse.ArgumentParser, args: argparse.Namespace) -> list[RepoSpec]:
+    """Pair every `--repo` with its revision: its own `@REV`, else the single-repo `--ref`/`--commit`.
+
+    One `--ref`/`--commit` for several repositories would check every one of them out at the same
+    revision, which is right for none of them, so several repositories each carry their own pin.
+    """
+    if args.ref and args.commit:
+        parser.error("give either --ref or --commit, not both")
+    if (args.ref or args.commit) and len(args.repo) != 1:
+        parser.error(
+            "--ref and --commit apply to exactly one --repo; pin each of several repositories "
+            "as --repo OWNER/REPO@REV"
+        )
+    if args.commit and not is_commit_sha(args.commit):
+        parser.error("--commit must be a commit SHA of 7-64 hexadecimal characters")
+    if args.ref and not is_revision(args.ref):
+        parser.error("--ref must be a branch or tag name, without a leading '-', whitespace, or any of @:~^?*[\\")
+    specs: list[RepoSpec] = []
+    seen: set[str] = set()
+    for value in args.repo:
+        try:
+            owner, name, revision = parse_repo_spec(value)
+        except GitHubValueError as exc:
+            parser.error(str(exc))
+        if revision and (args.ref or args.commit):
+            parser.error(f"--repo {value} already names its revision; drop --ref/--commit")
+        if revision:
+            commit, ref = (revision, None) if is_commit_sha(revision) else (None, revision)
+        else:
+            commit, ref = args.commit, args.ref
+        # GitHub names are case-insensitive, and so is a Windows checkout directory.
+        key = f"{owner}/{name}".lower()
+        if key in seen:
+            parser.error(f"repository {owner}/{name} is given more than once")
+        seen.add(key)
+        specs.append(RepoSpec(value=value, owner=owner, name=name, ref=ref, commit=commit))
+    return specs
 
 
 def main(argv: list[str]) -> int:
@@ -1389,7 +1467,8 @@ def main(argv: list[str]) -> int:
         deduped_pr_urls.append(url)
     pr_urls = deduped_pr_urls
 
-    repos: list[str] = list(args.repo)
+    specs: list[RepoSpec] = args.repo_specs
+    repos: list[str] = [spec.value for spec in specs]
     if pr_urls and repos:
         mode = "mixed"
     elif pr_urls:
@@ -1397,15 +1476,15 @@ def main(argv: list[str]) -> int:
     else:
         mode = "standalone_repo"
 
-    preflight_all_targets(ctx, repos, pr_urls)
+    preflight_all_targets(ctx, specs, pr_urls)
 
-    for repo_value in repos:
-        import_repo(ctx, repo_value, args.ref, args.commit)
+    for spec in specs:
+        import_repo(ctx, spec)
     for url in pr_urls:
         import_pr(ctx, url)
 
     flush_pending_writes(ctx)
-    write_generated_manifest(ctx, repos, pr_urls, mode)
+    write_generated_manifest(ctx, specs, pr_urls, mode)
     write_contribution_map(ctx)
     write_import_log(ctx, mode, toolchain, repos, pr_urls)
     write_github_snapshot_manifest(ctx, mode=mode, toolchain=toolchain, repos=repos, pr_urls=pr_urls)
