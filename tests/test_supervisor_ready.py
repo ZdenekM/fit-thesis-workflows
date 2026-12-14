@@ -246,6 +246,17 @@ def test_semestral_lines_derive_no_text_date_from_a_malformed_window_opening() -
     assert not any(re.match(r"Semestral text due in IS VUT: \d{4}-", line) for line in lines)
 
 
+def test_semestral_lines_still_check_the_credit_deadline_with_a_malformed_window_opening() -> None:
+    row = {**SEMESTRAL_ROW, "semestral_defence_from": "2027-01-32"}
+
+    dp = supervisor_deadline.semestral_lines(row, "DP", {"semestral defence": "2027-03-01"}, dt.date(2026, 12, 14))
+    bp = supervisor_deadline.semestral_lines(row, "BP", {"semestral defence": "2027-03-01"}, dt.date(2026, 12, 14))
+
+    assert any(line.startswith("Warning: Semestral defence lies outside the configured window") for line in dp)
+    assert any("no earliest date to 2027-02-05" in line for line in dp)
+    assert not any("text date" in line for line in bp)
+
+
 def test_semestral_lines_report_a_malformed_credit_deadline_instead_of_dropping_the_context() -> None:
     row = {**SEMESTRAL_ROW, "semestral_credit_deadline": "2027-02-30"}
 

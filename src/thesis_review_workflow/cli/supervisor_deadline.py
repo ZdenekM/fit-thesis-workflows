@@ -178,10 +178,12 @@ def defence_lines(
     lines: list[str] = []
     from_value = row.get("semestral_defence_from", "")
     window_start = parse_calendar_date(from_value)
-    if from_value and window_start is None:
+    opening_invalid = bool(from_value) and window_start is None
+    if opening_invalid:
         lines.append(
             f"Warning: semestral_defence_from in {CONFIG_NAME} is not a calendar date in the form YYYY-MM-DD: "
-            f"{from_value!r}; no semestral text date is derived until it is fixed."
+            f"{from_value!r}; fix it before relying on the defence window"
+            + ("; no semestral text date is derived until then." if work_type == "DP" else ".")
         )
     elif window_start:
         lines.append(
@@ -198,9 +200,7 @@ def defence_lines(
     if defence is None:
         return lines, None
     lines.append(f"Semestral defence: {defence.isoformat()} ({days_label(defence, today, past='days ago')})")
-    if from_value and window_start is None:
-        return lines, None
-    lower_bound = window_start or academic_year_start(row)
+    lower_bound = None if opening_invalid else window_start or academic_year_start(row)
     if (lower_bound and defence < lower_bound) or defence > credit_deadline:
         if window_start:
             bound_label = window_start.isoformat()
@@ -216,7 +216,7 @@ def defence_lines(
             warning += " No semestral text date is derived from it."
         lines.append(warning)
         return lines, None
-    return lines, defence
+    return lines, None if opening_invalid else defence
 
 
 def semestral_lines(
