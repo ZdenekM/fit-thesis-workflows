@@ -215,6 +215,46 @@ def test_semestral_lines_accept_a_defence_on_either_edge_of_the_window() -> None
     assert not any(line.startswith("Warning:") for line in first + last)
 
 
+def test_semestral_lines_call_a_late_text_missed_only_until_the_defence() -> None:
+    before_defence = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-20"}, dt.date(2027, 1, 15)
+    )
+    after_defence = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-20"}, dt.date(2027, 1, 25)
+    )
+
+    assert "Semestral text due in IS VUT: 2027-01-13 (2 days after deadline)" in before_defence
+    assert "Semestral text due in IS VUT: 2027-01-13 (12 days ago; the defence has passed)" in after_defence
+
+
+def test_semestral_lines_for_bp_say_nothing_about_a_text_date_for_an_out_of_window_defence() -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW, "BP", {"semestral defence": "2027-03-01"}, dt.date(2026, 12, 14)
+    )
+
+    assert any(line.startswith("Warning: Semestral defence lies outside the configured window") for line in lines)
+    assert not any("text date" in line for line in lines)
+
+
+def test_semestral_lines_derive_no_text_date_from_a_malformed_window_opening() -> None:
+    row = {**SEMESTRAL_ROW, "semestral_defence_from": "2027-01-32"}
+
+    lines = supervisor_deadline.semestral_lines(row, "DP", {"semestral defence": "2027-01-05"}, dt.date(2026, 12, 14))
+
+    assert any(line.startswith("Warning: semestral_defence_from in config/supervisor-deadlines.tsv") for line in lines)
+    assert any(line.startswith("Semestral text due in IS VUT: at least 7 days before") for line in lines)
+    assert not any(re.match(r"Semestral text due in IS VUT: \d{4}-", line) for line in lines)
+
+
+def test_semestral_lines_report_a_malformed_credit_deadline_instead_of_dropping_the_context() -> None:
+    row = {**SEMESTRAL_ROW, "semestral_credit_deadline": "2027-02-30"}
+
+    lines = supervisor_deadline.semestral_lines(row, "DP", {}, dt.date(2026, 12, 14))
+
+    assert len(lines) == 1
+    assert lines[0].startswith("Warning: semestral_credit_deadline in config/supervisor-deadlines.tsv")
+
+
 def test_semestral_lines_report_an_open_window_without_calling_it_a_missed_deadline() -> None:
     lines = supervisor_deadline.semestral_lines(
         SEMESTRAL_ROW, "DP", {"semestral defence": "2027-01-20"}, dt.date(2027, 1, 13)
@@ -224,24 +264,51 @@ def test_semestral_lines_report_an_open_window_without_calling_it_a_missed_deadl
     assert not any("after deadline" in line for line in lines)
 
 
-def test_semestral_lines_drop_the_milestones_when_the_credit_was_earned_earlier() -> None:
+@pytest.mark.parametrize("value", ["2025/2026", "2024/2025", " 2025/2026 "])
+def test_semestral_lines_drop_the_milestones_when_the_credit_was_earned_earlier(value: str) -> None:
     lines = supervisor_deadline.semestral_lines(
-        SEMESTRAL_ROW, "DP", {"semestral credit earned": "2025/2026"}, dt.date(2026, 12, 14)
+        SEMESTRAL_ROW, "DP", {"semestral credit earned": value}, dt.date(2026, 12, 14)
     )
 
     assert lines == [
-        "Semestral credit: earned in 2025/2026 (case.md); no semestral defence or text milestone "
+        f"Semestral credit: earned in {value.strip()} (case.md); no semestral defence or text milestone "
         "applies this academic year."
     ]
 
 
-@pytest.mark.parametrize("value", ["2026/2027", "2027/2028", "2026/2025", "yes"])
+def test_semestral_lines_flag_an_earned_credit_that_contradicts_a_recorded_defence() -> None:
+    lines = supervisor_deadline.semestral_lines(
+        SEMESTRAL_ROW,
+        "DP",
+        {"semestral credit earned": "2025/2026", "semestral defence": "2027-01-20"},
+        dt.date(2026, 12, 14),
+    )
+
+    assert lines[0].startswith("Semestral credit: earned in 2025/2026")
+    assert lines[1].startswith("Warning: case.md also records Semestral defence '2027-01-20'")
+    assert not any(line.startswith("Semestral text due") for line in lines)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2026/2027",
+        "2027/2028",
+        "2026/2025",
+        "yes",
+        "not earned in 2025/2026",
+        "ne, neprošel v 2025/2026",
+        "2025/26",
+        "2025/20260",
+        "2025/2026?",
+    ],
+)
 def test_semestral_lines_keep_the_milestones_for_an_unusable_earned_credit_value(value: str) -> None:
     lines = supervisor_deadline.semestral_lines(
         SEMESTRAL_ROW, "DP", {"semestral credit earned": value}, dt.date(2026, 12, 14)
     )
 
-    assert lines[0].startswith("Warning: Semestral credit earned in case.md is not an academic year before 2026/2027")
+    assert lines[0].startswith("Warning: Semestral credit earned in case.md is not an academic year (YYYY/YYYY) before 2026/2027")
     assert any(line.startswith("Semestral text due in IS VUT: at least 7 days before") for line in lines)
 
 
@@ -269,6 +336,8 @@ def test_tracked_academic_years_configure_the_semestral_schedule_inside_the_year
     assert {row["work_type"] for row in tracked} >= {"BP", "DP"}
     for row in tracked:
         label = f"{row['academic_year']} {row['work_type']}"
+        assert row["work_type"] in {"BP", "DP"}, f"{label}: work type must be BP or DP"
+        assert row.get("semestral_notes", "").strip(), f"{label}: semestral_notes must name the source"
         year_start = supervisor_deadline.academic_year_start(row)
         assert year_start, label
         year_end = dt.date(year_start.year + 1, 8, 31)
@@ -336,8 +405,7 @@ def test_configured_rows_print_the_semestral_context_until_the_credit_deadline(
         assert f"Semestral credit deadline: {credit.isoformat()} (today)" in output
         if row["work_type"] == "DP":
             assert "Semestral text due in IS VUT: at least 7 days before" in output
-        if row.get("semestral_notes"):
-            assert f"Semestral notes: {row['semestral_notes']}" in output
+        assert row["semestral_notes"] and f"Semestral notes: {row['semestral_notes']}" in output
 
 
 def test_configured_rows_print_no_semestral_context_after_the_credit_deadline(
@@ -356,6 +424,45 @@ def test_configured_rows_print_no_semestral_context_after_the_credit_deadline(
         )
         assert "Semestral" not in output
         assert "ITT" not in output and "SEP" not in output
+        assert row["semestral_notes"] not in output
+
+
+def test_configured_row_drops_the_milestones_for_an_earned_credit_through_the_cli(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    row = next(row for row in tracked_semestral_rows() if row["work_type"] == "DP")
+    start = int(row["academic_year"][:4])
+    output = run_deadline_cli(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        academic_year=row["academic_year"],
+        work_type="DP",
+        today=supervisor_deadline.parse_date(row["semestral_credit_deadline"]),
+        extra_case_fields=f"Semestral credit earned: {start - 1}/{start}\n",
+    )
+
+    assert f"Semestral credit: earned in {start - 1}/{start} (case.md)" in output
+    assert "Semestral text due" not in output
+
+
+def test_supervisor_deadline_ignores_a_deadline_override_that_is_not_a_calendar_date(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    row = next(row for row in tracked_semestral_rows() if row["work_type"] == "DP")
+    output = run_deadline_cli(
+        tmp_path,
+        monkeypatch,
+        capsys,
+        academic_year=row["academic_year"],
+        work_type="DP",
+        today=supervisor_deadline.parse_date(row["semestral_credit_deadline"]),
+        extra_case_fields="Deadline override: 2027-W28\n",
+    )
+
+    assert "Warning: Deadline override in case.md is not a calendar date in the form YYYY-MM-DD: '2027-W28'" in output
+    assert f"Official deadline: {row['official_deadline']}" in output
+    assert "Deadline override:" not in output
 
 
 def test_semestral_lines_disappear_after_the_credit_deadline_or_without_config() -> None:
