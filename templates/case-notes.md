@@ -24,7 +24,8 @@ student takes the topic; see `docs/assignment-authoring.md`. `Working document` 
 the link to the student's shared working document (optional); an agent with a
 Google Drive connector fetches it from there, see
 `docs/optional-connectors.md`. `Semestral defence` is the ISO date of the
-student's committee defence of the semestral part (optional); for a DP it lets
+student's committee defence of the semestral part (optional); it depends on
+the committee the student is assigned to, so it is set per case; for a DP it lets
 `scripts/check-supervisor-ready` compute the date the semestral text is due in
 IS VUT.
 
