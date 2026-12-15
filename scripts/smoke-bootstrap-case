@@ -192,6 +192,41 @@ expect_file_contains "$round_dir/notes/previous-feedback-index.md" "Imported His
 expect_file_contains "$round_dir/notes/round-notes.md" "Bootstrap Import Summary"
 expect_file_contains "$round_dir/notes/supervisor-intake.md" "Imported Operator Notes"
 
+# A follow-up round brings no assignment of its own, so it keeps what import-round carried
+# from the first round and passes readiness without a hand copy.
+first_round_id="$round_id"
+expect_success \
+  "follow-up bootstrap carries the assignment context of the earlier round" \
+  "$repo_root/scripts/bootstrap-case" supervisor "$case_id" second-review \
+  --thesis-pdf "$tmp_dir/thesis.pdf"
+expect_output "Readiness check: PASS"
+round_id="$(<"$repo_root/cases/$case_id/current-round.txt")"
+round_dir="$repo_root/cases/$case_id/rounds/$round_id"
+test "$round_id" != "$first_round_id"
+test -f "$round_dir/inputs/assignment.pdf"
+test -f "$round_dir/extracted/assignment.txt"
+expect_file_contains "$round_dir/notes/assignment.md" "Assignment carried from: rounds/$first_round_id/notes/assignment.md"
+expect_file_contains "$round_dir/notes/assignment.md" "Synthetic private notes."
+expect_output "Carried notes/assignment.md from round $first_round_id"
+# Bootstrap writes its own provenance after import-round; the carried record must survive it.
+expect_file_contains "$round_dir/work/input_provenance.json" '"carried_assignment"'
+expect_file_contains "$round_dir/work/input_provenance.json" '"thesis_pdf"'
+
+# The same assignment supplied again as a plain input deduplicates onto the carried file
+# instead of failing on an existing destination or storing a second copy.
+second_round_id="$round_id"
+expect_success \
+  "follow-up bootstrap deduplicates a resubmitted carried assignment" \
+  "$repo_root/scripts/bootstrap-case" supervisor "$case_id" third-review \
+  --thesis-pdf "$tmp_dir/thesis.pdf" \
+  --input "$tmp_dir/assignment.pdf"
+round_id="$(<"$repo_root/cases/$case_id/current-round.txt")"
+round_dir="$repo_root/cases/$case_id/rounds/$round_id"
+test "$round_id" != "$second_round_id"
+test -f "$round_dir/inputs/assignment.pdf"
+test ! -e "$round_dir/extracted/assignment-2.txt"
+expect_file_contains "$round_dir/notes/assignment.md" "Assignment carried from: rounds/$second_round_id/notes/assignment.md"
+
 # Distinct content on purpose: the scenario is two archives whose names differ only in
 # case, not two copies of one archive, which import-time deduplication collapses.
 make_text_zip "$tmp_dir/Code.zip" "Synthetic thesis source, upper."

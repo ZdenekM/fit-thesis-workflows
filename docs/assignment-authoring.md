@@ -535,6 +535,15 @@ hash refers to, and a hash with nothing behind it is an identity, not an
 archive. The promotion is also appended to the target round's operation log; the
 topic case has no round and therefore no log of its own.
 
+Promotion is once per case, not once per round. `scripts/import-round` carries
+the newest earlier round's `notes/assignment.md` into a follow-up round, together
+with the retained record its `Assignment source record:` line names and the
+round-relative artifacts its two formal sections name, and adds an
+`Assignment carried from:` line naming the source round and the source file's
+sha256 (`docs/operator-reference.md`, `## Druh Roundu A Import Vstupů`). The
+`Assignment source:` line therefore stays true in every later round, and
+`--replace` is needed only when a different variant supersedes the carried one.
+
 The brief projection becomes `## Private Assignment Notes For Student`, which is
 what that section already means. Its headings are demoted on the way in:
 `check_round_ready` ends a section at the next H2, and the projection carries

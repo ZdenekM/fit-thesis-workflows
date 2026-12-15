@@ -12,6 +12,13 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path, PurePosixPath
 
+from thesis_review_workflow.assignment_carryover import (
+    AssignmentCarryover,
+    CarryoverError,
+    read_round_assignment,
+    reservation_errors,
+)
+from thesis_review_workflow.cli.import_working_doc import load_records
 from thesis_review_workflow.code_workspace import (
     CaseInsensitivePathRegistry,
     collapse_duplicate_top_level,
@@ -28,6 +35,7 @@ from thesis_review_workflow.input_provenance import (
     plan_input_storage,
     write_input_provenance,
 )
+from thesis_review_workflow.pdf_extracts import expected_pdf_extract_ref
 from thesis_review_workflow.round_scaffolding import (
     BOOTSTRAP_MODE_KINDS,
     intake_basename_for_kind,
@@ -286,7 +294,12 @@ def build_copy_plan(args: argparse.Namespace) -> list[CopySpec]:
     return specs
 
 
-def copy_specs(root: Path, round_dir: Path, specs: list[CopySpec]) -> list[CopiedInput]:
+def copy_specs(
+    root: Path,
+    round_dir: Path,
+    specs: list[CopySpec],
+    carried: AssignmentCarryover | None = None,
+) -> list[CopiedInput]:
     """Copy declared inputs through the shared normalization and dedup owner.
 
     Bootstrap never hands its inputs to `import-round`, so without this it would keep its own
@@ -298,29 +311,67 @@ def copy_specs(root: Path, round_dir: Path, specs: list[CopySpec]) -> list[Copie
 
     file_specs = [spec for spec in specs if spec.source.is_file()]
     other_specs = [spec for spec in specs if not spec.source.is_file()]
+    # A round added to an existing case may already hold inputs import-round carried from
+    # the earlier round. They are planned first, in place, so an identical input deduplicates
+    # onto them and a different one at their path is refused, and their records are kept.
+    try:
+        existing_records = load_records(round_dir)
+    except ValueError as exc:
+        die(str(exc))
+    existing_requests = [
+        InputRequest(
+            role=record.role,
+            source=round_dir / record.stored_rel,
+            dest_dir_rel=PurePosixPath(record.stored_rel).parent,
+        )
+        for record in existing_records
+        if record.is_first_occurrence and record.sha256
+    ]
     try:
         plan = plan_input_storage(
             [
-                InputRequest(
-                    role=spec.role,
-                    source=spec.source,
-                    dest_dir_rel=PurePosixPath(spec.dest_rel.parent.as_posix()),
-                )
-                for spec in file_specs
+                *existing_requests,
+                *[
+                    InputRequest(
+                        role=spec.role,
+                        source=spec.source,
+                        dest_dir_rel=PurePosixPath(spec.dest_rel.parent.as_posix()),
+                    )
+                    for spec in file_specs
+                ],
             ]
         )
     except ValueError as exc:
         die(str(exc))
+    own_records = plan.records[len(existing_requests) :]
+    in_place = {request.source for request in existing_requests}
+    existing_folded = {record.stored_rel.casefold(): record.stored_rel for record in existing_records}
+    other_targets = [
+        (round_dir / spec.dest_rel.parent / normalize_input_name(spec.dest_rel.name)).relative_to(round_dir).as_posix()
+        for spec in other_specs
+    ]
+    for record in own_records:
+        clash = existing_folded.get(record.stored_rel.casefold())
+        if clash is not None and clash != record.stored_rel:
+            die(f"{record.stored_rel} differs only by case from {clash}, already in the round")
+    if carried is not None:
+        errors = reservation_errors(
+            carried, {record.stored_rel: record.sha256 for record in own_records}, other_targets
+        )
+        if errors:
+            die("\n".join([*errors, "Pass the new assignment with --assignment-pdf, or rename the input."]))
 
     copied: list[CopiedInput] = []
     for source, destination_rel in plan.copies:
+        if source in in_place:
+            continue
         destination = round_dir / destination_rel
         check_ignored(root, destination)
         if destination.exists():
             die(f"Destination already exists: {destination.relative_to(root).as_posix()}")
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, destination)
-    for record in plan.records:
+    for record in own_records:
         copied.append(
             CopiedInput(
                 role=record.role,
@@ -350,7 +401,7 @@ def copy_specs(root: Path, round_dir: Path, specs: list[CopySpec]) -> list[Copie
         round_dir,
         case_id=round_dir.parents[1].name,
         round_id=round_dir.name,
-        records=plan.records,
+        records=(*existing_records, *own_records),
     )
     return copied
 
@@ -375,10 +426,14 @@ def first_occurrences(copied: list[CopiedInput], role: str | None = None) -> lis
     return result
 
 
-def extract_pdfs(root: Path, round_dir: Path, copied: list[CopiedInput]) -> list[PdfExtract]:
+def extract_pdfs(
+    root: Path, round_dir: Path, copied: list[CopiedInput], already_extracted: frozenset[str] = frozenset()
+) -> list[PdfExtract]:
     extracts: list[PdfExtract] = []
     for item in first_occurrences(copied):
         if not item.path.is_file() or item.path.suffix.lower() != ".pdf":
+            continue
+        if item.rel_round in already_extracted:
             continue
         pdf_rel_path = Path(item.rel_round)
         output = unique_extract_name(round_dir, pdf_rel_path)
@@ -730,6 +785,22 @@ def fill_intake(round_dir: Path, copied: list[CopiedInput], args: argparse.Names
         append_section(intake, "Imported Operator Notes", markdown_paths(note_refs, empty="none"))
 
 
+def assignment_supplied(args: argparse.Namespace) -> bool:
+    """Whether this run brings assignment context of its own.
+
+    Without it, a round added to an existing case keeps what `import-round` carried from the
+    earlier round; with it, the operator's input replaces that, as on a new case.
+    """
+
+    return bool(
+        args.assignment_pdf
+        or args.assignment_summary
+        or args.assignment_summary_file
+        or args.private_assignment_notes
+        or args.private_assignment_notes_file
+    )
+
+
 def create_or_import_round(root: Path, args: argparse.Namespace) -> tuple[Path, str, RollbackState]:
     case_dir = root / "cases" / args.case_id
     created_case = False
@@ -742,11 +813,15 @@ def create_or_import_round(root: Path, args: argparse.Namespace) -> tuple[Path, 
         case_md = case_dir / "case.md"
         if case_md.is_file():
             previous_case_md = case_md.read_text(encoding="utf-8")
-        run_command(
+        carry = ["--no-carry-assignment"] if assignment_supplied(args) else []
+        imported = run_command(
             root,
-            ["scripts/import-round", "--kind", round_kind(args), args.case_id, args.round_label],
+            ["scripts/import-round", "--kind", round_kind(args), *carry, args.case_id, args.round_label],
             check=True,
         )
+        # The carried assignment and any reference it could not resolve are reported here and
+        # nowhere else; readiness can pass on the notes' text alone.
+        print(imported.stdout, end="")
     else:
         run_command(
             root,
@@ -856,10 +931,23 @@ def main(argv: list[str]) -> int:
     try:
         fill_case_metadata(case_dir / "case.md", args, assignment_summary=assignment_summary, created_case=created_case)
 
-        copied = copy_specs(root, round_dir, copy_plan)
-        extracts = extract_pdfs(root, round_dir, copied)
+        carried = None
+        if not created_case and not assignment_supplied(args):
+            try:
+                carried = read_round_assignment(round_dir)
+            except CarryoverError as exc:
+                die(str(exc))
+        copied = copy_specs(root, round_dir, copy_plan, carried)
+        # A resubmitted copy of a carried PDF resolves to the carried file, whose extract came along.
+        carried_extracted = (
+            frozenset(rel for rel in carried.inputs if expected_pdf_extract_ref(rel) in carried.files)
+            if carried is not None
+            else frozenset()
+        )
+        extracts = extract_pdfs(root, round_dir, copied, carried_extracted)
         prepared_sources, skipped_sources = prepare_source_workspace(round_dir, copied)
-        fill_assignment_notes(round_dir, copied, extracts, assignment_summary, private_assignment_notes)
+        if created_case or assignment_supplied(args):
+            fill_assignment_notes(round_dir, copied, extracts, assignment_summary, private_assignment_notes)
         update_previous_feedback_index(round_dir, copied)
         fill_round_notes(round_dir, copied, extracts, args)
         fill_intake(round_dir, copied, args)

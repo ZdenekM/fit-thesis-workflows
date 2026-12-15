@@ -403,6 +403,42 @@ report-review k tomu `opponent-report-review-intake.md`. Bez `--kind` round
 dostane to, co dostávaly rounds dřív, a příkaz vypíše, co by deklarovaný druh
 vynechal.
 
+Zadání patří k práci, ne k jednomu roundu, ale každá brána i každý packet ho
+čte z roundu, ve kterém pracuje. Další round téhož case proto `import-round`
+nescaffolduje z prázdné šablony: převezme `notes/assignment.md` z nejnovějšího
+dřívějšího roundu (z těch, které se řadí před nový časový id; ručně pojmenovaný
+round se za nejnovější nepovažuje), jehož `## Formal Assignment Text Or Summary` nebo `## Private
+Assignment Notes For Student` má obsah, a s ním soubory, na které ty poznámky
+ukazují: záznam z řádku `Assignment source record:` od `promote-assignment` a
+cesty pod `inputs/`, `extracted/` a `work/assignment_source/`, které dvě formální
+sekce uvádějí v backtickách, jako cíl odkazu nebo jako odrážku obsahující jen
+cestu (cesta v běžné větě se nepočítá). S převzatým PDF jde jeho extrakt i
+sidecar `.pdf-extract.json`. Převzaté poznámky na řádku `Assignment carried from:`
+jmenují zdrojový round a sha256 zdrojového souboru, převzaté vstupy mají v
+`work/input_provenance.json` roli `carried_assignment` a převzetí je v
+`work/operation_log.jsonl` jako `carry-assignment`. Ručně se zadání mezi rounds
+nekopíruje.
+
+Převzaté vstupy jdou stejnou normalizací a deduplikací jako vstupy importu:
+totéž zadání podané znovu se uloží jednou, pod cestou, kterou jmenují poznámky
+(pod jiným jménem jen ve stejném adresáři a se stejnou příponou, jak deduplikuje
+každý vstup); jméno, které normalizace změní, se v převzatých poznámkách
+přepíše. Cestu, kterou poznámky jmenují a zdrojový round nemá, příkaz ohlásí a
+nechá ji neobsazenou: vstup importu, který by na ni dopadl, stejně jako vstup
+lišící se od převzatého artefaktu jen velikostí písmen, adresář přes převzatý
+soubor nebo PDF, jehož extrakt by přepsal převzatý, příkaz odmítne. Odmítne i
+převzetí z roundu, který je odkazem mimo case, z přesměrovaného `cases/` nebo z
+poznámek, které nejsou v UTF-8, místo aby tiše sáhl po starším roundu.
+
+Změnilo-li se zadání, `import-round --no-carry-assignment` dá roundu prázdnou
+šablonu (nebo nové zadání přijde přes `promote-assignment --replace`).
+`bootstrap-case` na existujícím case převzaté zadání nechá, pokud nedostane
+`--assignment-pdf`, `--assignment-summary(-file)` ani
+`--private-assignment-notes(-file)`,
+vypíše, co `import-round` převzal, a své vstupy s převzatými sladí stejně
+(záznamy v provenance zůstanou); s těmi přepínači round založí bez převzetí a
+vyplní zadání z nich, jako u nového case.
+
 `bootstrap-case` druh odvodí z módu (`supervisor` -> `supervisor_feedback`,
 `opponent` -> `opponent_materials`) a `--round-kind` ho přepíše; podle druhu se
 pak volí i vyplňovaná intake a readiness brána. Čtenářský průchod vedoucího

@@ -10,6 +10,15 @@ import sys
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
+from thesis_review_workflow.assignment_carryover import (
+    ASSIGNMENT_NOTES_REL,
+    CarryoverError,
+    apply_carryover,
+    carried_input_requests,
+    find_carryover,
+    renamed_paths,
+    reservation_errors,
+)
 from thesis_review_workflow.cases import repo_root
 from thesis_review_workflow.commands import run_step
 from thesis_review_workflow.delivery import round_delivery_summary
@@ -22,8 +31,14 @@ from thesis_review_workflow.input_provenance import (
     plan_input_storage,
     write_input_provenance,
 )
+from thesis_review_workflow.operation_log import append_operation
 from thesis_review_workflow.paths import resolve_caller_path
+from thesis_review_workflow.pdf_extracts import expected_pdf_extract_ref
 from thesis_review_workflow.round_scaffolding import round_kinds, skipped_for_kind, templates_for_kind
+
+CARRY_HINT = (
+    "Pass --no-carry-assignment when the assignment changed, or rename the input; " "see docs/operator-reference.md."
+)
 
 
 def usage() -> str:
@@ -35,6 +50,9 @@ def usage() -> str:
         f"KIND is one of {', '.join(round_kinds())} and decides which notes templates the round\n"
         "is scaffolded with; omitted, the round gets every intake template as before. Do not place\n"
         "--kind between input paths.\n\n"
+        "A follow-up round gets notes/assignment.md, and the files it names as the formal\n"
+        "assignment, from the newest earlier round whose assignment context has content; the\n"
+        "copy names its source. --no-carry-assignment scaffolds the blank template instead.\n\n"
         "Examples:\n"
         "  scripts/import-round novak-bp-2026 second-review thesis.pdf student-code.zip\n"
         "  scripts/import-round novak-bp-2026 final-check ~/Downloads/thesis.pdf ~/Downloads/repo"
@@ -95,6 +113,14 @@ def build_parser() -> argparse.ArgumentParser:
             "paths, since the trailing inputs are a variadic positional."
         ),
     )
+    parser.add_argument(
+        "--no-carry-assignment",
+        action="store_true",
+        help=(
+            "scaffold notes/assignment.md from the blank template instead of carrying the "
+            "assignment context of the newest earlier round, for an assignment that changed"
+        ),
+    )
     return parser
 
 
@@ -130,6 +156,17 @@ def main(argv: list[str]) -> int:
             return 1
         input_paths.append(path)
 
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    round_id = f"{timestamp}-{label}"
+    try:
+        carryover = None if args.no_carry_assignment else find_carryover(root, case_dir, round_id)
+    except CarryoverError as exc:
+        print(f"Cannot carry the assignment context: {exc}", file=sys.stderr)
+        print(CARRY_HINT, file=sys.stderr)
+        return 1
+    # Carried inputs are planned first, so a resubmitted identical file deduplicates onto the
+    # path the carried notes name rather than the other way round.
+    carried_requests = carried_input_requests(carryover) if carryover is not None else []
     file_requests = [
         InputRequest(role="input", source=path, dest_dir_rel=PurePosixPath("inputs"))
         for path in input_paths
@@ -137,9 +174,11 @@ def main(argv: list[str]) -> int:
     ]
     directory_inputs = [path for path in input_paths if not path.is_file()]
     try:
-        plan = plan_input_storage(file_requests, refuse_case_insensitive_clash=True)
+        plan = plan_input_storage([*carried_requests, *file_requests], refuse_case_insensitive_clash=True)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
+        if carryover is not None:
+            print(CARRY_HINT, file=sys.stderr)
         return 1
     # One casefolded namespace across files and directories: the guard this slice replaced
     # covered every input path, so a file and a directory normalizing to one name must still
@@ -164,8 +203,6 @@ def main(argv: list[str]) -> int:
         claimed[key] = f"inputs/{stored}"
         directory_targets[key] = path
 
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    round_id = f"{timestamp}-{label}"
     round_dir = case_dir / "rounds" / round_id
     tmp_round_dir = case_dir / "rounds" / f".tmp-{round_id}-{os.getpid()}"
     if round_dir.exists():
@@ -174,6 +211,19 @@ def main(argv: list[str]) -> int:
     if tmp_round_dir.exists():
         print(f"Temporary round directory already exists: {tmp_round_dir}", file=sys.stderr)
         return 1
+
+    renames: dict[str, str] = {}
+    if carryover is not None:
+        carried_records = plan.records[: len(carried_requests)]
+        renames = renamed_paths(carryover, [record.stored_rel for record in carried_records])
+        operator_inputs = {record.stored_rel: record.sha256 for record in plan.records[len(carried_requests) :]}
+        operator_directories = [f"inputs/{normalize_input_name(path.name)}" for path in directory_inputs]
+        errors = reservation_errors(carryover, operator_inputs, operator_directories)
+        if errors:
+            for error in errors:
+                print(error, file=sys.stderr)
+            print(CARRY_HINT, file=sys.stderr)
+            return 1
 
     try:
         for subdir in ("notes", "inputs", "extracted", "work", "outputs"):
@@ -192,6 +242,26 @@ def main(argv: list[str]) -> int:
             copy_input(path, tmp_round_dir / "inputs" / stored)
             directory_records.append(directory_input_record(path, f"inputs/{stored}"))
 
+        carried_files: list[str] = []
+        if carryover is not None:
+            carried_inputs = [record.stored_rel for record in plan.records[: len(carried_requests)]]
+            carried_files = apply_carryover(carryover, tmp_round_dir, renames)
+            append_operation(
+                tmp_round_dir,
+                case_id=args.case_id,
+                round_id=round_id,
+                operation="carry-assignment",
+                status="passed",
+                actor="import-round",
+                summary=f"Carried the assignment context of round {carryover.source_round_id}.",
+                command=f"scripts/import-round {args.case_id} {args.round_label}",
+                artifacts=[ASSIGNMENT_NOTES_REL, *dict.fromkeys(carried_inputs), *carried_files],
+                details={
+                    "source_round": carryover.source_round_id,
+                    "source_notes_sha256": carryover.notes_sha256,
+                },
+            )
+
         write_input_provenance(
             tmp_round_dir,
             case_id=args.case_id,
@@ -205,6 +275,10 @@ def main(argv: list[str]) -> int:
         for _, destination_rel in plan.copies:
             stored = PurePosixPath(destination_rel)
             if stored.suffix.casefold() != ".pdf":
+                continue
+            if expected_pdf_extract_ref(destination_rel) in carried_files:
+                # The carried extract of this very PDF, with its sidecar, is already here; a
+                # failed re-extraction would otherwise delete it.
                 continue
             copied_pdf = tmp_round_dir / destination_rel
             output = tmp_round_dir / "extracted" / f"{stored.stem}.txt"
@@ -244,6 +318,21 @@ def main(argv: list[str]) -> int:
 
     print(f"Created round: cases/{args.case_id}/rounds/{round_id}")
     print(f"Round kind: {args.kind or '(unspecified)'}")
+    if carryover is not None:
+        print(
+            f"Carried {ASSIGNMENT_NOTES_REL} from round {carryover.source_round_id}; "
+            "replace it if the assignment changed."
+        )
+        for old, new in renames.items():
+            print(f"Carried {old} as {new}; the carried notes name the new path.")
+        for rel in carryover.files:
+            print(f"Carried assignment artifact: {rel}")
+        for rel in carryover.missing:
+            print(
+                f"WARNING: {ASSIGNMENT_NOTES_REL} names {rel}, which round {carryover.source_round_id} "
+                "does not hold; the carried reference does not resolve.",
+                file=sys.stderr,
+            )
     skipped = skipped_for_kind(args.kind)
     if args.kind is None:
         would_skip = {kind: skipped_for_kind(kind) for kind in round_kinds() if skipped_for_kind(kind)}

@@ -45,6 +45,8 @@ cases/<case-id>/rounds/<round-id>/
 
 Use the round identified by the operator or the consultation briefing. For feedback outside a consultation with no round specified, read `current-round.txt`; if it is missing, use the newest round directory.
 
+In a follow-up round, `notes/assignment.md` and the formal assignment artifacts it names were carried by `scripts/import-round` from the newest earlier round with assignment content; its `Assignment carried from:` line names that round. Do not copy assignment files between rounds by hand. If the operator says the assignment changed, ask for the new one instead of relying on the carried copy.
+
 ## Consultation Preparation
 
 When the operator asks to prepare for a consultation (a briefing for themselves before the
