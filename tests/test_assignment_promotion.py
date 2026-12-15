@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+# Sibling import, not `tests.`: the test root is not a package in the Pants sandbox.
+from test_assignment_draft import BRIEF_SOURCE, INTAKE, assignment, projection
 from thesis_review_workflow.assignment_bundle import approval_rel, build_bundle_approval_payload
 from thesis_review_workflow.assignment_promotion import (
     ASSIGNMENT_REL,
@@ -19,9 +21,6 @@ from thesis_review_workflow.assignment_promotion import (
 )
 from thesis_review_workflow.cli.promote_assignment import promote
 from thesis_review_workflow.markdown_utils import section_text
-
-# Sibling import, not `tests.`: the test root is not a package in the Pants sandbox.
-from test_assignment_draft import BRIEF_SOURCE, INTAKE, assignment, projection
 
 TOPIC_ID = "topic-case"
 TARGET_ID = "student-case"
@@ -356,3 +355,20 @@ def test_a_case_created_by_the_normal_command_is_a_valid_promotion_target(repo: 
     (round_dir / "notes").mkdir(parents=True)
     topic = make_topic_case(repo)
     assert run(repo, topic, PromotionTarget(case_dir, round_dir, ROUND_ID)) == []
+
+
+def test_the_redirected_root_message_names_no_single_command(tmp_path: Path) -> None:
+    """Promotion, import-round, import-working-doc and mark-sent all refuse through this helper."""
+
+    from thesis_review_workflow.assignment_promotion import private_root_errors
+
+    root = tmp_path / "repo"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    root.mkdir()
+    (root / "cases").symlink_to(elsewhere, target_is_directory=True)
+
+    errors = private_root_errors(root, root / "cases" / "case-a")
+
+    assert errors and "refusing to write private content" in errors[0]
+    assert "promotion" not in errors[0]

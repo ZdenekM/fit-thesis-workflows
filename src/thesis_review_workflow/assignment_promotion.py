@@ -58,7 +58,7 @@ def private_root_errors(root: Path, case_dir: Path) -> list[str]:
     if cases_root != root.resolve() / "cases":
         return [
             f"the private case root is redirected: cases/ resolves to {cases_root}; "
-            "promotion refuses to write private content through it"
+            "refusing to write private content through it"
         ]
     resolved = case_dir.resolve()
     try:
@@ -66,7 +66,7 @@ def private_root_errors(root: Path, case_dir: Path) -> list[str]:
     except ValueError:
         errors.append(
             f"{case_dir.name} resolves to {resolved}, outside the private case root {cases_root}; "
-            "promotion refuses to write private content there"
+            "refusing to write private content there"
         )
     return errors
 

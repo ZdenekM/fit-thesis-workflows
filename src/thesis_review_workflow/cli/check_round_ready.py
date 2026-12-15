@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import unicodedata
 from pathlib import Path
 
 from thesis_review_workflow.cases import MissingCurrentRound, repo_root, resolve_round
 from thesis_review_workflow.commands import run_step
-from thesis_review_workflow.input_provenance import INPUT_PROVENANCE_REL
 from thesis_review_workflow.ids import validate_id
+from thesis_review_workflow.input_provenance import INPUT_PROVENANCE_REL
 
 
 def usage() -> str:
@@ -38,10 +39,24 @@ def section_has_content(path: Path, heading: str) -> bool:
         stripped = line.strip()
         if not in_section or not stripped or stripped == "-":
             continue
-        if stripped.startswith("TODO:") or stripped.startswith("TODO "):
+        if is_placeholder(stripped):
             continue
         return True
     return False
+
+
+LIST_MARKER_RE = re.compile(r"^(?:[-*+]|\d+[.)])?\s*(?:\[[ xX]?\]\s*)?")
+
+
+def is_placeholder(stripped: str) -> bool:
+    """A template placeholder, bare or as a list item: `TODO: ...`, `- TODO: ...`, `- [ ] TODO`.
+
+    The template's formal-artifact placeholder is a bullet, so testing only for a leading
+    `TODO` read the blank template as a named artifact and passed the formal-source check.
+    """
+
+    item = LIST_MARKER_RE.sub("", stripped, count=1)
+    return item.startswith("TODO:") or item.startswith("TODO ")
 
 
 def has_matching_file(directory: Path, suffix: str) -> bool:

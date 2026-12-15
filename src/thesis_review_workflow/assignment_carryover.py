@@ -28,10 +28,14 @@ from pathlib import Path, PurePosixPath
 
 from thesis_review_workflow.assignment_promotion import private_root_errors
 from thesis_review_workflow.cases import previous_round_ids
-from thesis_review_workflow.cli.check_round_ready import section_has_content
+from thesis_review_workflow.cli.check_round_ready import is_placeholder, section_has_content
 from thesis_review_workflow.input_provenance import InputRequest, sha256_file
 from thesis_review_workflow.paths import is_safe_round_relative_path
-from thesis_review_workflow.pdf_extracts import PDF_EXTRACT_SIDECAR_SUFFIX, expected_pdf_extract_ref
+from thesis_review_workflow.pdf_extracts import (
+    PDF_EXTRACT_SIDECAR_SUFFIX,
+    expected_pdf_extract_ref,
+    load_pdf_extract_manifest,
+)
 
 ASSIGNMENT_NOTES_REL = "notes/assignment.md"
 CARRIED_FROM_LABEL = "Assignment carried from:"
@@ -42,8 +46,8 @@ FORMAL_SECTIONS = ("## Formal Assignment Artifacts", "## Formal Assignment Text 
 AUTHORED_SECTIONS = ("## Formal Assignment Text Or Summary", "## Private Assignment Notes For Student")
 """A source round must have content in one of these, which only an operator or promotion fills.
 
-`## Formal Assignment Artifacts` is left out on purpose: `check_round_ready` reads the
-template's own `- TODO:` bullet there as content, so it cannot tell a blank file from a filled one.
+`## Formal Assignment Artifacts` alone does not qualify: it lists where the assignment is, not
+what it says, and a round holding only that pointer has nothing to carry a reviewer can read.
 """
 
 CARRIED_ROOTS = ("inputs/", "extracted/", "work/assignment_source/")
@@ -88,11 +92,6 @@ def section_lines(lines: list[str], heading: str) -> list[str]:
     return body
 
 
-def is_placeholder(line: str) -> bool:
-    stripped = line.strip().lstrip("-*").strip()
-    return stripped.startswith("TODO")
-
-
 def named_paths(notes_text: str) -> list[str]:
     """Round-relative paths the notes point at, in order, without duplicates.
 
@@ -107,7 +106,7 @@ def named_paths(notes_text: str) -> list[str]:
             candidates.append(line[len(SOURCE_RECORD_LABEL) :].strip())
     for heading in FORMAL_SECTIONS:
         for line in section_lines(lines, heading):
-            if is_placeholder(line):
+            if is_placeholder(line.strip()):
                 continue
             candidates.extend(CODE_SPAN_RE.findall(line))
             candidates.extend(LINK_TARGET_RE.findall(line))
@@ -326,21 +325,42 @@ def carried_notes(carryover: AssignmentCarryover, renames: dict[str, str]) -> st
     return "\n".join([*lines[:insert_at], marker, "", *lines[insert_at:]]).rstrip("\n") + "\n"
 
 
+def sidecar_still_valid(carryover: AssignmentCarryover, rel: str, renames: dict[str, str]) -> bool:
+    """Whether a carried sidecar's recorded PDF lands at the same path in the new round."""
+
+    manifest = load_pdf_extract_manifest(carryover.source_round_dir / rel)
+    record = manifest.get("input_pdf") if manifest else None
+    pdf = record.get("path") if isinstance(record, dict) else None
+    return isinstance(pdf, str) and pdf in carryover.inputs and pdf not in renames
+
+
 def apply_carryover(carryover: AssignmentCarryover, target_round_dir: Path, renames: dict[str, str]) -> list[str]:
     """Write the notes and copy the carried non-input files; return what was copied.
 
     Inputs are copied by the caller's storage plan. An extract or sidecar of a renamed PDF is
     not copied: its sidecar names the old path, so the caller extracts the PDF again.
+
+    A sidecar whose recorded PDF is renamed or not carried unchanged is left behind, whatever
+    the extract is called: it describes a PDF this round does not hold under that path. An
+    extract the notes do not name travels only with a valid sidecar, because one derived from a
+    PDF's name alone may be another PDF's text; without it the caller extracts the PDF afresh.
     """
 
     (target_round_dir / ASSIGNMENT_NOTES_REL).write_text(carried_notes(carryover, renames), encoding="utf-8")
-    renamed_extracts = {rel for rel in renames if rel.startswith("extracted/")}
+    named = set(named_paths(carryover.notes_text))
+    dropped = {rel for rel in renames if rel.startswith("extracted/")}
+    for rel in carryover.files:
+        if rel.endswith(PDF_EXTRACT_SIDECAR_SUFFIX) and not sidecar_still_valid(carryover, rel, renames):
+            dropped.add(rel)
+    for rel in carryover.files:
+        if not rel.startswith("extracted/") or not rel.endswith(".txt") or rel in named:
+            continue
+        sidecar = rel + PDF_EXTRACT_SIDECAR_SUFFIX
+        if sidecar not in carryover.files or sidecar in dropped:
+            dropped.add(rel)
     copied: list[str] = []
     for rel in carryover.files:
-        if rel.startswith("inputs/"):
-            continue
-        base = rel.removesuffix(PDF_EXTRACT_SIDECAR_SUFFIX)
-        if base in renamed_extracts:
+        if rel.startswith("inputs/") or rel in dropped or rel.removesuffix(PDF_EXTRACT_SIDECAR_SUFFIX) in dropped:
             continue
         destination = target_round_dir / rel
         destination.parent.mkdir(parents=True, exist_ok=True)

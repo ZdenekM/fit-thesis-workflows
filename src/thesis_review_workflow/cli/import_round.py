@@ -33,7 +33,7 @@ from thesis_review_workflow.input_provenance import (
 )
 from thesis_review_workflow.operation_log import append_operation
 from thesis_review_workflow.paths import resolve_caller_path
-from thesis_review_workflow.pdf_extracts import expected_pdf_extract_ref
+from thesis_review_workflow.pdf_extracts import PDF_EXTRACT_SIDECAR_SUFFIX, expected_pdf_extract_ref
 from thesis_review_workflow.round_scaffolding import round_kinds, skipped_for_kind, templates_for_kind
 
 CARRY_HINT = (
@@ -276,9 +276,10 @@ def main(argv: list[str]) -> int:
             stored = PurePosixPath(destination_rel)
             if stored.suffix.casefold() != ".pdf":
                 continue
-            if expected_pdf_extract_ref(destination_rel) in carried_files:
-                # The carried extract of this very PDF, with its sidecar, is already here; a
-                # failed re-extraction would otherwise delete it.
+            extract_ref = expected_pdf_extract_ref(destination_rel)
+            if extract_ref in carried_files and extract_ref + PDF_EXTRACT_SIDECAR_SUFFIX in carried_files:
+                # The carried extract of this very PDF, with the sidecar binding it to this PDF,
+                # is already here; only then is extracting again redundant.
                 continue
             copied_pdf = tmp_round_dir / destination_rel
             output = tmp_round_dir / "extracted" / f"{stored.stem}.txt"
@@ -286,7 +287,9 @@ def main(argv: list[str]) -> int:
             if step.ok:
                 print(f"Extracted PDF text: extracted/{output.name}")
             else:
-                output.unlink(missing_ok=True)
+                if f"extracted/{output.name}" not in carried_files:
+                    # A carried extract the notes name stays: the reference must resolve.
+                    output.unlink(missing_ok=True)
                 print(
                     f"PDF text extraction failed for {stored.name}; keep the PDF in inputs/ "
                     "and note the limitation.",

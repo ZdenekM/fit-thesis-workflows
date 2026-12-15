@@ -74,7 +74,11 @@ def filled_round(root: Path, round_id: str, notes: str = FILLED_ASSIGNMENT) -> P
     (round_dir / "inputs" / "zadani.pdf").write_bytes(b"%PDF-1.4 assignment\n")
     (round_dir / "inputs" / "thesis.pdf").write_bytes(b"%PDF-1.4 old thesis\n")
     (round_dir / "extracted" / "zadani.txt").write_text("assignment text\n", encoding="utf-8")
-    (round_dir / SIDECAR).write_text('{"output_text": {"path": "extracted/zadani.txt"}}\n', encoding="utf-8")
+    (round_dir / SIDECAR).write_text(
+        json.dumps({"input_pdf": {"path": "inputs/zadani.pdf"}, "output_text": {"path": "extracted/zadani.txt"}})
+        + "\n",
+        encoding="utf-8",
+    )
     (round_dir / "work" / "assignment_source" / "topic-a__bp__approval.json").write_text("{}\n", encoding="utf-8")
     return round_dir
 
@@ -364,3 +368,88 @@ def test_a_hand_named_round_is_never_taken_for_the_newest(repo: Path) -> None:
 
     notes = (current_round(repo) / "notes" / "assignment.md").read_text(encoding="utf-8")
     assert "rounds/20261101-090000-first/notes/assignment.md" in notes
+
+
+def test_the_blank_template_names_no_formal_artifact_to_the_gate(repo: Path) -> None:
+    notes = repo / "templates" / "assignment.md"
+
+    assert not check_round_ready.section_has_content(notes, "## Formal Assignment Artifacts")
+
+
+def test_a_todo_list_item_is_a_placeholder_and_a_real_item_is_content(tmp_path: Path) -> None:
+    notes = tmp_path / "assignment.md"
+    notes.write_text("## Formal Assignment Artifacts\n\n- TODO: add the PDF\n* TODO later\n", encoding="utf-8")
+    assert not check_round_ready.section_has_content(notes, "## Formal Assignment Artifacts")
+
+    notes.write_text("## Formal Assignment Artifacts\n\n- `inputs/zadani.pdf`\n", encoding="utf-8")
+    assert check_round_ready.section_has_content(notes, "## Formal Assignment Artifacts")
+
+
+def test_a_sidecar_whose_pdf_is_not_carried_unchanged_stays_behind(repo: Path) -> None:
+    notes = FILLED_ASSIGNMENT.replace("inputs/zadani.pdf", "inputs/Zadání (1).pdf").replace(
+        "`extracted/zadani.txt`", "`extracted/zadani-2.txt`"
+    )
+    first = filled_round(repo, "20261101-090000-first", notes=notes)
+    (first / "inputs" / "zadani.pdf").rename(first / "inputs" / "Zadání (1).pdf")
+    (first / "extracted" / "zadani.txt").rename(first / "extracted" / "zadani-2.txt")
+    (first / SIDECAR).write_text(json.dumps({"input_pdf": {"path": "inputs/Zadání (1).pdf"}}) + "\n", encoding="utf-8")
+    (first / SIDECAR).rename(first / "extracted" / "zadani-2.txt.pdf-extract.json")
+
+    assert import_round.main(["import-round", "case-a", "second"]) == 0
+
+    second = current_round(repo)
+    assert (second / "extracted" / "zadani-2.txt").is_file(), "the notes name the extract, so it is carried"
+    assert not (second / "extracted" / "zadani-2.txt.pdf-extract.json").exists()
+
+
+def sidecar_for(round_dir: Path, rel: str, pdf: str | None) -> None:
+    (round_dir / rel).write_text(json.dumps({"input_pdf": {"path": pdf}}) + "\n", encoding="utf-8")
+
+
+def test_a_derived_extract_with_another_pdfs_sidecar_is_not_carried(repo: Path) -> None:
+    """Bootstrap's unique extract names can give `zadani.txt` to a different PDF."""
+
+    notes = FILLED_ASSIGNMENT.replace("See `extracted/zadani.txt`. ", "")
+    first = filled_round(repo, "20261101-090000-first", notes=notes)
+    sidecar_for(first, SIDECAR, "inputs/a/zadani.pdf")
+
+    assert import_round.main(["import-round", "case-a", "second"]) == 0
+
+    second = current_round(repo)
+    assert (second / "inputs" / "zadani.pdf").is_file()
+    assert not (second / "extracted" / "zadani.txt").exists(), "another PDF's text, extracted afresh instead"
+    assert not (second / SIDECAR).exists()
+
+
+def test_a_derived_extract_without_a_sidecar_is_not_carried(repo: Path) -> None:
+    notes = FILLED_ASSIGNMENT.replace("See `extracted/zadani.txt`. ", "")
+    first = filled_round(repo, "20261101-090000-first", notes=notes)
+    (first / SIDECAR).unlink()
+
+    assert import_round.main(["import-round", "case-a", "second"]) == 0
+
+    assert not (current_round(repo) / "extracted" / "zadani.txt").exists()
+
+
+def test_a_named_extract_survives_a_failed_fresh_extraction(repo: Path) -> None:
+    first = filled_round(repo, "20261101-090000-first")
+    sidecar_for(first, SIDECAR, None)  # recorded from a PDF outside the round
+
+    assert import_round.main(["import-round", "case-a", "second"]) == 0
+
+    second = current_round(repo)
+    assert (second / "extracted" / "zadani.txt").read_text(encoding="utf-8") == "assignment text\n"
+    assert not (second / SIDECAR).exists()
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["- TODO: add", "-TODO: add", "* TODO later", "+ TODO: add", "1. TODO: add", "- [ ] TODO: add", "TODO: add"],
+)
+def test_list_forms_of_a_placeholder_are_placeholders(line: str) -> None:
+    assert check_round_ready.is_placeholder(line)
+
+
+@pytest.mark.parametrize("line", ["- `inputs/zadani.pdf`", "- TODOs were all resolved in IS", "**TODO:** none"])
+def test_real_lines_are_not_placeholders(line: str) -> None:
+    assert not check_round_ready.is_placeholder(line)
