@@ -10,6 +10,15 @@ be enough to run the meeting; the whole briefing stays readable in about five mi
 Put long analyses (a code walk-through, a paper comparison) into a separate work/ note
 and link it from the relevant section instead of growing the briefing.
 
+Resolve before asking: when a point is material, or the supervisor would likely ask about
+it anyway, settle what the materials can settle (read the code, open the source or the
+platform documentation, compare versions) and write the finding with its evidence instead
+of a question. Every remaining concern or question says plainly what it is about, why it
+matters for the assignment, the design or the evaluation, and the agent's own view,
+marked as verified or estimated with what would settle it. A judgment of a technical
+choice weighs its cost and the student's alternatives, not only its merits. Leave out
+points that would not change the outcome of the thesis.
+
 Leave out sections that have nothing to say, except Sources when the briefing relies on
 any source. Delete these comments.
 -->
@@ -67,7 +76,9 @@ dates that are far away out. -->
 
 ## Questions for the Student
 
-<!-- By priority, in the supervision style the reviewer profile describes. -->
+<!-- By priority, in the supervision style the reviewer profile describes. Only what the
+student alone can answer (intent, plans, what they tried); what the materials answer is
+already settled above. Each question is understandable without the rest of the briefing. -->
 
 1. <question>
 
