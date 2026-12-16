@@ -77,15 +77,17 @@ meeting belongs to the same round.
 - Keep the template's reading budget: a TL;DR that can run the meeting, the rest readable in
   about five minutes, long analyses in separate `work/` notes. Questions for the student
   follow the reviewer profile's supervision style.
-- Resolve before asking. When a point is material, or the operator would likely ask about it
-  anyway, settle what the materials can settle before the briefing raises it: read the code,
-  open the source or the platform documentation, compare versions, and write the finding
-  with its evidence. Running submitted code still needs the operator's go-ahead. Each
-  remaining concern says plainly what it is about, why it matters for the assignment, the
-  design or the evaluation, and your own view, marked as verified or estimated with what
-  would settle it; a judgment of a technical choice weighs its cost and the student's
-  alternatives. Drop points that would not change the outcome of the thesis. Questions for
-  the student are for what only the student can answer.
+- Resolve before asking. First keep only the points that could change the student's design,
+  evaluation, schedule or next step, plus the checks the operator asked for. For each of
+  them, settle with the narrowest sufficient evidence what the materials can settle,
+  including the follow-up the operator would likely ask: read the code, open the source or
+  the platform documentation (cited by URL, version or commit, and section; the literature
+  library rule is for papers), compare versions, and write the finding with its evidence.
+  Running submitted code still needs the operator's go-ahead. Each remaining concern says
+  plainly what it is about, why it matters for the assignment, the design or the
+  evaluation, and your own view, marked as verified or estimated with what would settle
+  it; a judgment of a technical choice weighs its cost and the student's alternatives.
+  Questions for the student are for what only the student can answer.
 - The briefing is internal working material, not a sendable artifact: it needs no
   independent review loop. Research helpers are optional; they are not the Process's review
   roles, and any helper that reads thesis text uses the strongest available model.

@@ -10,14 +10,15 @@ be enough to run the meeting; the whole briefing stays readable in about five mi
 Put long analyses (a code walk-through, a paper comparison) into a separate work/ note
 and link it from the relevant section instead of growing the briefing.
 
-Resolve before asking: when a point is material, or the supervisor would likely ask about
-it anyway, settle what the materials can settle (read the code, open the source or the
-platform documentation, compare versions) and write the finding with its evidence instead
+Resolve before asking: first keep only the points that could change the student's design,
+evaluation, schedule or next step, plus the checks the supervisor asked for. For each of
+them, settle with the narrowest sufficient evidence what the materials can settle, including
+the follow-up the supervisor would likely ask (read the code, open the source or the
+platform documentation, compare versions), and write the finding with its evidence instead
 of a question. Every remaining concern or question says plainly what it is about, why it
 matters for the assignment, the design or the evaluation, and the agent's own view,
 marked as verified or estimated with what would settle it. A judgment of a technical
-choice weighs its cost and the student's alternatives, not only its merits. Leave out
-points that would not change the outcome of the thesis.
+choice weighs its cost and the student's alternatives, not only its merits.
 
 Leave out sections that have nothing to say, except Sources when the briefing relies on
 any source. Delete these comments.
@@ -62,7 +63,9 @@ what is still open. Comments in the working document are part of the evidence. -
 contains rests on its full text from the literature library (cases/README.md); a source
 read only through its abstract is marked so in the table and in any sentence that relies
 on it. List sources that need the operator's access (paywall, bot protection) at the top
-of the briefing ("Needs from you"), so the operator can supply them before the meeting. -->
+of the briefing ("Needs from you"), so the operator can supply them before the meeting.
+Official platform or library documentation and public source code are not literature:
+cite the page or file with its URL, version or commit, and section. -->
 
 | Source | Role for the student | Read | Next step |
 | --- | --- | --- | --- |
