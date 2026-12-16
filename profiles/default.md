@@ -169,7 +169,8 @@ for one supervisor's style:
   an entry. This is the minimum content of an entry; its format stays layer 3.
 - **Current literature.** Old literature is judged by its role and the pace of
   its field, not by its age: a theoretical book from 1998 is fine,
-  twenty-year-old computer-vision or speech papers are not.
+  twenty-year-old computer-vision or speech papers standing for the field's current
+  methods are not.
   `docs/assignment-authoring.md` `## Literature Selection And Currency` owns
   the rule.
 - **Never the same assignment twice.** Every BP and DP is an independent work,
