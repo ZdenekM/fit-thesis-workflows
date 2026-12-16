@@ -105,8 +105,8 @@ meeting belongs to the same round.
   when the operator has said no feedback will follow this meeting. On a yes, run steps 3, 4
   and 9 and step 14's two commands in this chat; if a check fails, report it and start
   nothing. Then spawn only those roles, in the evidence waves the role plan names, scoped to
-  the pinned import and commit, and register each output with its producer `--agent` when it
-  returns (the feedback chat adds `--feeds` and `--used-findings` at step 23). Add one line
+  the pinned import and commit, and register each output when it returns, as its skill or
+  packet says and with its producer `--agent` (the feedback chat adds `--feeds` and `--used-findings` at step 23). Add one line
   to the briefing naming the roles started and the import and commit they read. Tell the
   operator when they have all returned: start the feedback chat only then, because its
   step 14 rewrites the plan and packets the running roles use. Every other role, the
@@ -119,7 +119,7 @@ meeting belongs to the same round.
   decision the operator made in this chat is on disk: an identity confirmation in `case.md`,
   answers and questions they left open in `notes/round-notes.md`, a delivery or PDF decision
   through `scripts/mark-sent` or the round notes, an analysis they asked for as a `work/` note
-  named in the briefing. Then end with a one-line opener in the operator's language that they
+  named in the briefing. Then, once any early evidence roles have returned, end with a one-line opener in the operator's language that they
   can paste into a new chat after the meeting, naming the briefing path and leaving room for
   the dictation. Continuing in this chat stays valid; the operator decides.
 - After the meeting, record what the operator says was agreed in this round's `notes/round-notes.md` under `## Operator Clarifications`. When preparation overlapped another meeting, check the preceding meeting's actual agreement and delivery as of this consultation before judging progress. Continue with the feedback process below. Use the briefing's after-the-meeting list for unresolved questions and verify any briefing judgments or source claims used in feedback. When the request or the effective profile calls for a PDF, finish with the dated approved attachment in step 24. If Quarto is missing or rendering fails, report the reason and keep the requested PDF pending. Record an explicit decision to withhold delivery with `scripts/mark-sent <case-id> <round-id> --withheld "<reason>"`.
