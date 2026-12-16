@@ -93,6 +93,10 @@ meeting belongs to the same round.
   roles, and any helper that reads thesis text uses the strongest available model.
 - Answer in chat with the TL;DR, the questions for the student, and what you need from the
   operator; give the path to the full briefing.
+- When the operator's answers in the preparation chat change a judgment, a question or the
+  proposed agreement, update only the affected parts of `work/meeting_briefing.md` and end
+  that answer with the TL;DR as it now stands, without waiting to be asked. A clarification
+  that changes none of these needs no update.
 - Offer a fresh chat for the feedback. Preparation reads the thesis, code and history into
   this chat, and the feedback after the meeting, which takes most of a round's turns, would
   carry all of it on every turn. Before you end an answer with the offer, make sure
