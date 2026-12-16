@@ -99,13 +99,19 @@ meeting belongs to the same round.
   that changes none of these needs no update.
 - Once `work/meeting_briefing.md` is final, offer in the same answer to start the evidence
   roles that read only the import and commit it names: text/assignment, plus code
-  consistency and code quality when the round has code. They then finish while the meeting
-  runs. Skip the offer when the operator has said no feedback will follow this meeting. On a
-  yes, run steps 3, 4 and 9 and step 14's two commands in this chat, then spawn only those
-  roles, in the evidence waves the role plan names, scoped to the pinned import and commit,
-  and register each output as its skill says when it returns. Keep this chat open until
-  they have all returned. Every other role, the clarification gate, the evidence
-  calibration, the synthesis and the final review wait for the dictation (step 13).
+  consistency and code quality when the round has code (an archive prepared in step 9, or
+  the repository the preparation imported, whose import already wrote
+  `outputs/github_code_intake.md`). They then finish while the meeting runs. Skip the offer
+  when the operator has said no feedback will follow this meeting. On a yes, run steps 3, 4
+  and 9 and step 14's two commands in this chat; if a check fails, report it and start
+  nothing. Then spawn only those roles, in the evidence waves the role plan names, scoped to
+  the pinned import and commit, and register each output with its producer `--agent` when it
+  returns (the feedback chat adds `--feeds` and `--used-findings` at step 23). Add one line
+  to the briefing naming the roles started and the import and commit they read. Tell the
+  operator when they have all returned: start the feedback chat only then, because its
+  step 14 rewrites the plan and packets the running roles use. Every other role, the
+  clarification gate, the evidence calibration, the synthesis and the final review wait for
+  the dictation (step 13).
 - Offer a fresh chat for the feedback. Preparation reads the thesis, code and history into
   this chat, and the feedback after the meeting, which takes most of a round's turns, would
   carry all of it on every turn. Before you end an answer with the offer, make sure
@@ -128,7 +134,7 @@ meeting belongs to the same round.
 6. Read `current-round.txt`, `case.md`, `notes/assignment.md`, `notes/supervisor-intake.md`, `notes/supervisor-reading-pass.md` when it exists, and `notes/round-notes.md`. Resolve and keep the configured student feedback language. A round without a reading pass is normal; `scripts/check-supervisor-ready` validates one that is present.
 7. For feedback after a prepared consultation, use the working-document import and repository commit identified in that meeting's briefing. Bring later material into that round only when the supervisor includes it in the feedback scope, and identify what arrived after the meeting. For a new working-document intake follow the import procedure below. A student's working document (a shared Google Doc, as `.docx`) enters the round only through `scripts/import-working-doc <case-id> <file.docx> [round-id]`, whether the operator downloaded it or a Google Drive connector exported it as Word (`docs/optional-connectors.md`; for a new intake with such a connector, fetch the document yourself from the `Working document:` link in `case.md` and check its modification and comment times first); never convert it ad hoc. Read its `extracted/working-doc-<id>.md`, including the `## Comments` section (the supervisor-student dialogue in the document), and its `extracted/working-doc-<id>.changes.md` before judging what changed since the last round. Declare it as round material with `--working-doc inputs/working-doc-<id>.docx` on `scripts/review-round-start`, and hand the extract and the changes report to the role agents that read the text. Enumerate `inputs/`, `extracted/`, `notes/`, and earlier `outputs/feedback_student.md` artifacts. Treat the submitted PDF as the authoritative rendered thesis artifact. If a PDF has no extracted text and `pdftotext` is available, run `scripts/extract-pdf-text` into the round's `extracted/` directory. Use `pdf-reader-mcp` only as an optional targeted detail layer for page ranges, metadata, page counts, figures/tables, layout-sensitive checks, or ambiguous extraction; absence of that MCP is a limitation, not a blocker.
 8. State review limits before analysis: what was available, what was static-only, and what was not checked.
-9. If code is present only as an archive in `inputs/`, prepare an inspectable copy under `work/code/` before delegating to read-only reviewers. If the code is available through GitHub repo/PR URLs, `thesis-github-code-intake` runs first among the role agents, after the operator clarification gate, and its `outputs/github_code_intake.md` stays internal evidence; declaring the source and preparing `work/code/` are deterministic and happen here. In an early round with no submitted archive, the round should declare the source with `scripts/review-round-start --profile supervisor_feedback --code-source github <case-id> [round-id]`, or on an already-started round with `scripts/prepare-review-round --code-source github <case-id> [round-id]`; that makes the intake a required next action instead of leaving the round silent about code. Note that a declaration blocks the wave gate and closeout until the intake exists or a typed `github_intake` limitation is accepted.
+9. If code is present only as an archive in `inputs/`, prepare an inspectable copy under `work/code/` before delegating to read-only reviewers. If the code is available through GitHub repo/PR URLs, `thesis-github-code-intake` runs first among the role agents, after the operator clarification gate (a consultation's preparation already ran it when it imported the repository), and its `outputs/github_code_intake.md` stays internal evidence; declaring the source and preparing `work/code/` are deterministic and happen here. In an early round with no submitted archive, the round should declare the source with `scripts/review-round-start --profile supervisor_feedback --code-source github <case-id> [round-id]`, or on an already-started round with `scripts/prepare-review-round --code-source github <case-id> [round-id]`; that makes the intake a required next action instead of leaving the round silent about code. Note that a declaration blocks the wave gate and closeout until the intake exists or a typed `github_intake` limitation is accepted.
 10. Inventory all current inputs and work artifacts, but start analysis from compact current evidence: `work/common_briefing.json`, `work/current_evidence_snapshot.json`, materiality decisions, role packets, reusable standalone evidence, `work/context/evidence_capsules.json`, and `work/context/claim_review_basis.json` when present. Open formal assignment notes, thesis PDF text/extracts, LaTeX sources, code, README, configs, experiment notes, screenshots, or human notes only for explicit triggers: changed fingerprints, missing anchors, contradiction, P0/P1 verification, reviewer challenge, unsupported synthesis wording, or role scope that cannot be resolved from current capsule refs. Use LaTeX/Overleaf source zips for text diffs, search, and precise evidence; do not build them by default unless the user explicitly asks or no rendered PDF is available.
 11. Read previous `outputs/feedback_student.md` files listed in `notes/previous-feedback-index.md` and any other earlier round feedback in the case. Each entry carries its recorded delivery as of the round's creation (`sent`, `withheld`, or `not recorded`); `previous_feedback_refs` of `work/common_briefing.json` and `scripts/case-doctor` show the current state, and a `sent` that names an earlier version than that round's current `outputs/feedback_student.md` means the student received the earlier version. Hold the student only to feedback marked sent. For `not recorded`, which every round before `scripts/mark-sent` existed shows, ask the operator in the clarification batch whether the student received it before saying the student did or did not act on it; withheld feedback is private supervisor context, never a request the student ignored.
 12. Build a short private map:
@@ -171,17 +177,19 @@ meeting belongs to the same round.
     operator leaves unanswered as unknown and continue; never guess a fact only
     the supervisor can know. When `work/current_evidence_snapshot.json` already
     exists, rerun `scripts/refresh-round-hashes <case-id> [round-id]` after the
-    edit; after the early start below it refuses, because the snapshot already
+    edit; after the early start below it can refuse, because the snapshot then
     hashes role outputs, and step 14, run again before the remaining waves,
-    rewrites it instead. Asking
-    first helps the supervisor recall forgotten details, and a review run on an
-    incomplete picture has to be redone.
+    rewrites it instead. Asking first helps the supervisor recall forgotten
+    details, and a review run on an incomplete picture has to be redone.
     The evidence roles started after the briefing (`## Consultation
-    Preparation`) are the one exception to this gate: they read no dictation.
-    Use an output of theirs that was written against the import and commit the
-    briefing pinned, and run a role now when its output is missing. Run it again
-    when the feedback scope adds material after that import or commit, or an
-    answer here changes what it had to cover: no check flags its output as
+    Preparation`) are the one exception to this gate: they ran before the
+    dictation. The briefing's line names them and the import and commit they
+    read. Each registered output of theirs whose import and commit match the
+    ones this feedback uses is the current evidence its role needs, even though
+    the role plan still lists the role `required_fresh`; run a role now when it
+    has no registered output. Run it again when the dictation, the answers here
+    or the feedback scope add a check, a note to verify or material in its scope,
+    including material after that import or commit: no check flags its output as
     stale, and code reports are not hash-bound to the code they read.
 14. Before spawning role-split agents, use the optimized deterministic
     boundary: `scripts/review-round-start --profile supervisor_feedback
