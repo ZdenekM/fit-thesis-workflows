@@ -129,7 +129,10 @@ Typical supervisor/opponent waves:
    (supervisor feedback after a consultation, the supervisor report): the main
    agent makes a cheap draft, asks the operator one compact batch of questions
    about what is unclear or missing, and records the answers before any agent
-   is spawned. The skill's operator clarification gate step owns the details.
+   is spawned. The skill's operator clarification gate step owns the details,
+   including the one exception: after a consultation briefing, the supervisor
+   feedback evidence roles that read only the pinned materials may run during
+   the meeting.
 3. Evidence wave: text/assignment coverage plus code consistency when both are
    needed.
 4. Evidence wave: code quality plus quantitative claims, figure/media,

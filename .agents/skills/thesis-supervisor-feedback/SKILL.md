@@ -97,6 +97,15 @@ meeting belongs to the same round.
   proposed agreement, update only the affected parts of `work/meeting_briefing.md` and end
   that answer with the TL;DR as it now stands, without waiting to be asked. A clarification
   that changes none of these needs no update.
+- Once `work/meeting_briefing.md` is final, offer in the same answer to start the evidence
+  roles that read only the import and commit it names: text/assignment, plus code
+  consistency and code quality when the round has code. They then finish while the meeting
+  runs. Skip the offer when the operator has said no feedback will follow this meeting. On a
+  yes, run steps 3, 4 and 9 and step 14's two commands in this chat, then spawn only those
+  roles, in the evidence waves the role plan names, scoped to the pinned import and commit,
+  and register each output as its skill says when it returns. Keep this chat open until
+  they have all returned. Every other role, the clarification gate, the evidence
+  calibration, the synthesis and the final review wait for the dictation (step 13).
 - Offer a fresh chat for the feedback. Preparation reads the thesis, code and history into
   this chat, and the feedback after the meeting, which takes most of a round's turns, would
   carry all of it on every turn. Before you end an answer with the offer, make sure
@@ -162,8 +171,18 @@ meeting belongs to the same round.
     operator leaves unanswered as unknown and continue; never guess a fact only
     the supervisor can know. When `work/current_evidence_snapshot.json` already
     exists, rerun `scripts/refresh-round-hashes <case-id> [round-id]` after the
-    edit. Asking first helps the supervisor recall forgotten details, and a
-    review run on an incomplete picture has to be redone.
+    edit; after the early start below it refuses, because the snapshot already
+    hashes role outputs, and step 14, run again before the remaining waves,
+    rewrites it instead. Asking
+    first helps the supervisor recall forgotten details, and a review run on an
+    incomplete picture has to be redone.
+    The evidence roles started after the briefing (`## Consultation
+    Preparation`) are the one exception to this gate: they read no dictation.
+    Use an output of theirs that was written against the import and commit the
+    briefing pinned, and run a role now when its output is missing. Run it again
+    when the feedback scope adds material after that import or commit, or an
+    answer here changes what it had to cover: no check flags its output as
+    stale, and code reports are not hash-bound to the code they read.
 14. Before spawning role-split agents, use the optimized deterministic
     boundary: `scripts/review-round-start --profile supervisor_feedback
     <case-id> [round-id]` to confirm current materials and write
